@@ -10,7 +10,9 @@ liste.json: [[symbol_auf_der_seite, yahoo_symbol, stufe], ...]
   stufe 1: wichtige Werte (Kurse alle 15 Min.)
   stufe 2: alle übrigen (Schlusskurse einmal täglich)
 """
-import json, os, sys, time, urllib.request, urllib.parse, csv, io, datetime
+import json, os, sys, time, urllib.request, urllib.parse, urllib.error, csv, io, datetime, http.cookiejar
+CJ = http.cookiejar.CookieJar()
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CJ))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'out'
@@ -19,12 +21,13 @@ UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/60
       'Accept': 'application/json,text/plain,*/*'}
 LOG = []
 def log(*a):
-    s = ' '.join(str(x) for x in a); print(s, flush=True); LOG.append(s)
+    s = ' '.join(str(x) for x in a); print(s, flush=True)
+    if len(LOG) < 60: LOG.append(s)
 
 def get(url, tries=2):
     for k in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=12) as r:
+            with OPENER.open(urllib.request.Request(url, headers=UA), timeout=12) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and k < tries - 1:
@@ -94,8 +97,46 @@ def spark(ysyms, rng='1d', iv='5m'):
                 host_i = (host_i + k) % len(HOSTS); YDEAD['n'] = 0
                 return res
     YDEAD['n'] += 1
-    if last_err: raise last_err
+    if last_err:
+        if YDEAD['n'] <= 2: log('spark Detail', type(last_err).__name__, str(last_err)[:150])
+        raise last_err
     return res
+
+
+CRUMB = {'v': None, 'tried': False}
+def crumb():
+    if CRUMB['tried']: return CRUMB['v']
+    CRUMB['tried'] = True
+    for u in ('https://fc.yahoo.com', 'https://finance.yahoo.com/'):
+        try: get(u, tries=1)
+        except Exception as e: log('Cookie', u, type(e).__name__, str(e)[:80])
+        if any(True for _ in CJ): break
+    for h in HOSTS:
+        try:
+            c = get(h + '/v1/test/getcrumb', tries=1).decode().strip()
+            if c and '<' not in c and len(c) < 40:
+                CRUMB['v'] = c; log('Crumb ok'); return c
+        except Exception as e: log('Crumb Fehler', h, str(e)[:100])
+    return None
+
+def yquote(ysyms):
+    """v7 quote mit Crumb, bis 150 Symbole: {ysym: [p, prev, t, o, h, l]}"""
+    c = crumb()
+    if not c: raise RuntimeError('kein Crumb')
+    q = urllib.parse.quote(','.join(ysyms), safe=',')
+    last = None
+    for h in HOSTS:
+        try:
+            d = json.loads(get(f'{h}/v7/finance/quote?symbols={q}&crumb={urllib.parse.quote(c)}', tries=2))
+            res = {}
+            for r in (d.get('quoteResponse') or {}).get('result') or []:
+                p = r.get('regularMarketPrice')
+                if p is None: continue
+                res[r['symbol']] = [r4(p), r4(r.get('regularMarketPreviousClose')), r.get('regularMarketTime'), r4(r.get('regularMarketOpen')), r4(r.get('regularMarketDayHigh')), r4(r.get('regularMarketDayLow'))]
+            return res
+        except Exception as e:
+            last = e
+    raise last
 
 def chart(ysym, rng, iv):
     global host_i
@@ -149,8 +190,9 @@ def stooq(ysyms):
     return res
 
 SDEAD = {'n': 0}
+QDEAD = {'n': 0}
 T0 = time.time()
-def batch_quotes(pairs, rng, iv, size=20, pause=0.35, budget=540):
+def batch_quotes(pairs, rng, iv, size=100, pause=0.35, budget=540):
     """pairs: [(site, ysym)] -> {site: quote}"""
     out, fails = {}, 0
     by_y = {}
@@ -159,18 +201,27 @@ def batch_quotes(pairs, rng, iv, size=20, pause=0.35, budget=540):
     for i in range(0, len(ys), size):
         if time.time() - T0 > budget: log('Zeitlimit Kurse bei', i); break
         chunk = ys[i:i + size]
-        try:
-            r = spark(chunk, rng, iv)
-        except Exception as e:
-            fails += 1; r = {}
-            if fails <= 3: log('spark Fehler', chunk[0], e)
+        r = {}
+        if QDEAD['n'] < 3:
+            try:
+                r = yquote(chunk); QDEAD['n'] = 0
+            except Exception as e:
+                QDEAD['n'] += 1
+                if QDEAD['n'] <= 3: log('quote Fehler', chunk[0], type(e).__name__, str(e)[:120])
+        miss0 = [y for y in chunk if y not in r]
+        if miss0 and YDEAD['n'] < 3:
+            try:
+                r.update(spark(miss0[:20], rng, iv))
+            except Exception as e:
+                fails += 1
+                if fails <= 3: log('spark Fehler', chunk[0], type(e).__name__, str(e)[:120])
         miss = [y for y in chunk if y not in r]
         if miss and SDEAD['n'] < 3:
             try:
                 got = stooq(miss); r.update(got); SDEAD['n'] = 0 if got else SDEAD['n'] + 1
             except Exception as e:
                 SDEAD['n'] += 1
-                if SDEAD['n'] <= 3: log('stooq Fehler', e)
+                if SDEAD['n'] <= 3: log('stooq Fehler', type(e).__name__, str(e)[:150])
         for y, q in r.items():
             for s in by_y.get(y, []): out[s] = q
         time.sleep(pause)
@@ -178,6 +229,7 @@ def batch_quotes(pairs, rng, iv, size=20, pause=0.35, budget=540):
 
 def main():
     t0 = time.time()
+    crumb()
     liste = rjson(os.path.join(HERE, 'liste.json'), [])
     now = datetime.datetime.now(datetime.timezone.utc)
     kurse = rjson(os.path.join(OUT, 'kurse.json'), {}).get('q', {})
@@ -191,7 +243,7 @@ def main():
     kurse.update(q)
     log(f'Kurse: {len(q)}/{len(hot)} aktualisiert, {f} Fehler')
     wjson(os.path.join(OUT, 'kurse.json'), {'t': int(time.time()), 'q': kurse})
-    wjson(os.path.join(OUT, 'status.json'), dict(meta, t=int(time.time()), log=LOG[-20:]))
+    wjson(os.path.join(OUT, 'status.json'), dict(meta, t=int(time.time()), log=LOG))
 
     # 2) Chart-Historie für Kernwerte: je Runde höchstens 120 Werte, reihum
     core = [(s, y) for s, y, st in liste if st == 0]
@@ -215,7 +267,7 @@ def main():
             h['t'] = int(time.time())
             wjson(p, h); hn += 1
         except Exception as e:
-            if hn < 3: log('Historie Fehler', s, e)
+            if hn < 3 and len(LOG) < 20: log('Historie Fehler', s, type(e).__name__, str(e)[:120])
         time.sleep(0.2)
     meta['hist_off'] = off + max(hn, 1)
     log(f'Historie: {hn}/{len(todo)}')
@@ -223,15 +275,15 @@ def main():
     # 3) Schlusskurse aller übrigen Werte: je Runde eine Portion von 2000, reihum
     rest = [(s, y) for s, y, st in liste if st == 2]
     eo = meta.get('eod_off', 0) % max(1, len(rest))
-    part = rest[eo:eo + 2000]
+    part = rest[eo:eo + 4000]
     if part and time.time() - t0 < 480:
-        q2, f2 = batch_quotes(part, '5d', '1d', size=20, pause=0.25, budget=600)
+        q2, f2 = batch_quotes(part, '5d', '1d', size=100, pause=0.25, budget=600)
         eq.update(q2)
         meta['eod_off'] = eo + len(part)
         log(f'Schlusskurse: {len(q2)}/{len(part)} (ab {eo}), {f2} Fehler')
         wjson(os.path.join(OUT, 'eod.json'), {'t': int(time.time()), 'q': eq})
 
-    meta.update({'t': int(time.time()), 'dauer_s': round(time.time() - t0), 'log': LOG[-20:]})
+    meta.update({'t': int(time.time()), 'dauer_s': round(time.time() - t0), 'log': LOG})
     wjson(os.path.join(OUT, 'status.json'), meta)
 
 if __name__ == '__main__':
