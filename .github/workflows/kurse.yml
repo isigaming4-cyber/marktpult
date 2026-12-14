@@ -1,0 +1,34 @@
+name: Kurs-Dienst
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['kursdienst/**', '.github/workflows/kurse.yml']
+permissions:
+  contents: write
+concurrency:
+  group: kurse
+  cancel-in-progress: false
+jobs:
+  kurse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bisherige Daten holen
+        run: |
+          git fetch --depth=1 origin daten && git worktree add out origin/daten || mkdir -p out
+      - name: Kurse abrufen
+        run: python3 kursdienst/kurse.py out
+      - name: Daten veröffentlichen
+        run: |
+          rm -rf pub && mkdir pub && cp -r out/*.json out/hist pub/ 2>/dev/null || cp -r out/*.json pub/
+          cd pub
+          git init -q -b daten
+          git config user.name "marktpult-kursdienst"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Kurse $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" daten

@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Kurs-Dienst für Marktpult.
+
+Läuft alle 15 Minuten als GitHub Action. Holt verzögerte Kurse (Yahoo Finance,
+Ersatz Stooq) für Börsen weltweit und schreibt sie als JSON in den Ordner OUT.
+Die Webseite lädt diese Dateien über raw.githubusercontent.com.
+
+liste.json: [[symbol_auf_der_seite, yahoo_symbol, stufe], ...]
+  stufe 0: Kernwerte (Kurse alle 15 Min. + Chart-Historie)
+  stufe 1: wichtige Werte (Kurse alle 15 Min.)
+  stufe 2: alle übrigen (Schlusskurse einmal täglich)
+"""
+import json, os, sys, time, urllib.request, urllib.parse, csv, io, datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = sys.argv[1] if len(sys.argv) > 1 else 'out'
+os.makedirs(os.path.join(OUT, 'hist'), exist_ok=True)
+UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      'Accept': 'application/json,text/plain,*/*'}
+LOG = []
+def log(*a):
+    s = ' '.join(str(x) for x in a); print(s, flush=True); LOG.append(s)
+
+def get(url, tries=3):
+    for k in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 504) and k < tries - 1:
+                time.sleep(2 + 3 * k); continue
+            raise
+        except Exception:
+            if k < tries - 1: time.sleep(1 + k); continue
+            raise
+
+def rjson(p, d):
+    try:
+        with open(p) as f: return json.load(f)
+    except Exception: return d
+
+def wjson(p, o):
+    tmp = p + '.tmp'
+    with open(tmp, 'w') as f: json.dump(o, f, separators=(',', ':'))
+    os.replace(tmp, p)
+
+def r4(x):
+    if x is None: return None
+    x = float(x)
+    return round(x, 6 if abs(x) < 1 else 4 if abs(x) < 100 else 2)
+
+HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']
+host_i = 0
+
+def spark(ysyms, rng='1d', iv='5m'):
+    """Gibt {ysym: (price, prev, time, open, high, low)} zurück."""
+    global host_i
+    res = {}
+    q = urllib.parse.quote(','.join(ysyms), safe=',')
+    last_err = None
+    for k in range(len(HOSTS)):
+        h = HOSTS[(host_i + k) % len(HOSTS)]
+        for path in (f'/v7/finance/spark?symbols={q}&range={rng}&interval={iv}', f'/v8/finance/spark?symbols={q}&range={rng}&interval={iv}'):
+            try:
+                d = json.loads(get(h + path))
+            except Exception as e:
+                last_err = e; continue
+            items = []
+            if isinstance(d, dict) and 'spark' in d:
+                for r in (d['spark'].get('result') or []):
+                    for resp in (r.get('response') or []):
+                        m = resp.get('meta') or {}
+                        cl = (((resp.get('indicators') or {}).get('quote') or [{}])[0].get('close')) or []
+                        items.append((r.get('symbol'), m, resp.get('timestamp') or [], cl))
+            elif isinstance(d, dict):
+                for s, r in d.items():
+                    if isinstance(r, dict):
+                        items.append((s, r, r.get('timestamp') or [], r.get('close') or []))
+            for s, m, ts, cl in items:
+                pts = [(t, c) for t, c in zip(ts, cl) if c is not None]
+                p = m.get('regularMarketPrice') or (pts[-1][1] if pts else None)
+                if p is None: continue
+                if iv == '1d':
+                    prev = pts[-2][1] if len(pts) > 1 else m.get('chartPreviousClose')
+                else:
+                    prev = m.get('previousClose') or m.get('chartPreviousClose')
+                t = m.get('regularMarketTime') or (pts[-1][0] if pts else None)
+                vals = [c for _, c in pts] if iv != '1d' else [p]
+                o = vals[0] if vals else p
+                res[s] = [r4(p), r4(prev), t, r4(o), r4(max(vals) if vals else p), r4(min(vals) if vals else p)]
+            if items:
+                host_i = (host_i + k) % len(HOSTS)
+                return res
+    if last_err: raise last_err
+    return res
+
+def chart(ysym, rng, iv):
+    global host_i
+    for k in range(len(HOSTS)):
+        h = HOSTS[(host_i + k) % len(HOSTS)]
+        try:
+            d = json.loads(get(f'{h}/v8/finance/chart/{urllib.parse.quote(ysym)}?range={rng}&interval={iv}&includePrePost=false'))
+        except Exception as e:
+            err = e; continue
+        r = ((d.get('chart') or {}).get('result') or [None])[0]
+        if not r: return None, []
+        q = (r.get('indicators') or {}).get('quote') or [{}]
+        q = q[0]
+        bars = []
+        for i, t in enumerate(r.get('timestamp') or []):
+            try:
+                o, hh, l, c, v = q['open'][i], q['high'][i], q['low'][i], q['close'][i], (q.get('volume') or [0] * (i + 1))[i]
+            except Exception: continue
+            if None in (o, hh, l, c): continue
+            bars.append([t, r4(o), r4(hh), r4(l), r4(c), int(v or 0)])
+        return r.get('meta') or {}, bars
+    raise err
+
+# ---------- Stooq als Ersatz für Kurse ----------
+STQ = {'DE': 'de', 'T': 'jp', 'L': 'uk', 'HK': 'hk', 'PA': 'fr', 'F': 'de'}
+STQI = {'^GSPC': '^spx', '^NDX': '^ndx', '^DJI': '^dji', '^GDAXI': '^dax', '^FTSE': '^ukx', '^N225': '^nkx', '^HSI': '^hsi', '^FCHI': '^cac', '^STOXX50E': '^sx5e'}
+def stooq_sym(y):
+    if y in STQI: return STQI[y]
+    if y.startswith('^') or '=' in y: return None
+    if '.' in y:
+        b, suf = y.rsplit('.', 1)
+        return (b + '.' + STQ[suf]).lower() if suf in STQ else None
+    return y.lower().replace('-', '.') + '.us'
+
+def stooq(ysyms):
+    m = {stooq_sym(y): y for y in ysyms if stooq_sym(y)}
+    if not m: return {}
+    res = {}
+    raw = get('https://stooq.com/q/l/?s=' + '+'.join(m) + '&f=sd2t2ohlcp&h&e=csv').decode('utf-8', 'replace')
+    for row in csv.DictReader(io.StringIO(raw)):
+        y = m.get((row.get('Symbol') or '').lower())
+        try: c = float(row['Close'])
+        except Exception: continue
+        try: t = int(datetime.datetime.strptime(row['Date'] + ' ' + row['Time'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp())
+        except Exception: t = None
+        def f(k):
+            try: return r4(float(row[k]))
+            except Exception: return None
+        res[y] = [r4(c), f('Prev') if 'Prev' in row else None, t, f('Open'), f('High'), f('Low')]
+    return res
+
+def batch_quotes(pairs, rng, iv, size=20, pause=0.35):
+    """pairs: [(site, ysym)] -> {site: quote}"""
+    out, fails = {}, 0
+    by_y = {}
+    for s, y in pairs: by_y.setdefault(y, []).append(s)
+    ys = list(by_y)
+    for i in range(0, len(ys), size):
+        chunk = ys[i:i + size]
+        try:
+            r = spark(chunk, rng, iv)
+        except Exception as e:
+            fails += 1; r = {}
+            if fails <= 3: log('spark Fehler', chunk[0], e)
+        miss = [y for y in chunk if y not in r]
+        if miss and iv != '1d':
+            try: r.update(stooq(miss))
+            except Exception as e:
+                if fails <= 3: log('stooq Fehler', e)
+        for y, q in r.items():
+            for s in by_y.get(y, []): out[s] = q
+        time.sleep(pause)
+    return out, fails
+
+def main():
+    t0 = time.time()
+    liste = rjson(os.path.join(HERE, 'liste.json'), [])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    kurse = rjson(os.path.join(OUT, 'kurse.json'), {}).get('q', {})
+    eod = rjson(os.path.join(OUT, 'eod.json'), {})
+    eq = eod.get('q', {})
+    meta = rjson(os.path.join(OUT, 'status.json'), {})
+
+    # 1) Stufe 0 und 1 alle 15 Minuten
+    hot = [(s, y) for s, y, st in liste if st <= 1]
+    q, f = batch_quotes(hot, '1d', '5m')
+    kurse.update(q)
+    log(f'Kurse: {len(q)}/{len(hot)} aktualisiert, {f} Fehler')
+    wjson(os.path.join(OUT, 'kurse.json'), {'t': int(time.time()), 'q': kurse})
+
+    # 2) Chart-Historie für Kernwerte: jede Runde ein Viertel (stündlich alles)
+    core = [(s, y) for s, y, st in liste if st == 0]
+    part = (now.minute // 15) % 4
+    first = not meta.get('hist_done')
+    todo = core if first else core[part::4]
+    daily_due = first or meta.get('daily_day') != now.strftime('%Y-%m-%d') and now.hour >= 22
+    hn = 0
+    for s, y in todo:
+        if time.time() - t0 > 600: log('Zeitlimit Historie'); break
+        p = os.path.join(OUT, 'hist', s.replace('/', '_').replace('^', '_') + '.json')
+        h = rjson(p, {})
+        try:
+            m, bars = chart(y, '5d', '15m')
+            if bars: h['i'] = bars
+            if daily_due or not h.get('d'):
+                m2, d = chart(y, '1y', '1d')
+                if d: h['d'] = d
+                time.sleep(0.25)
+            if m:
+                h['m'] = {'cur': m.get('currency'), 'ex': m.get('fullExchangeName') or m.get('exchangeName'), 'tz': m.get('exchangeTimezoneName')}
+            h['t'] = int(time.time())
+            wjson(p, h); hn += 1
+        except Exception as e:
+            if hn < 3: log('Historie Fehler', s, e)
+        time.sleep(0.25)
+    log(f'Historie: {hn}/{len(todo)}')
+    if first and hn: meta['hist_done'] = True
+
+    # 3) Einmal am Tag (ab 22 Uhr UTC) Schlusskurse aller Werte
+    if daily_due or not eq:
+        rest = [(s, y) for s, y, st in liste]
+        if time.time() - t0 < 900:
+            q2, f2 = batch_quotes(rest, '5d', '1d', size=20, pause=0.3)
+            eq.update(q2)
+            log(f'Schlusskurse: {len(q2)}/{len(rest)}, {f2} Fehler')
+            wjson(os.path.join(OUT, 'eod.json'), {'t': int(time.time()), 'q': eq})
+            if q2: meta['daily_day'] = now.strftime('%Y-%m-%d')
+
+    meta.update({'t': int(time.time()), 'dauer_s': round(time.time() - t0), 'log': LOG[-20:]})
+    wjson(os.path.join(OUT, 'status.json'), meta)
+
+if __name__ == '__main__':
+    main()
