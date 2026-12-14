@@ -21,7 +21,7 @@ LOG = []
 def log(*a):
     s = ' '.join(str(x) for x in a); print(s, flush=True); LOG.append(s)
 
-def get(url, tries=3):
+def get(url, tries=2):
     for k in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
@@ -183,43 +183,43 @@ def main():
     log(f'Kurse: {len(q)}/{len(hot)} aktualisiert, {f} Fehler')
     wjson(os.path.join(OUT, 'kurse.json'), {'t': int(time.time()), 'q': kurse})
 
-    # 2) Chart-Historie für Kernwerte: jede Runde ein Viertel (stündlich alles)
+    # 2) Chart-Historie für Kernwerte: je Runde höchstens 120 Werte, reihum
     core = [(s, y) for s, y, st in liste if st == 0]
-    part = (now.minute // 15) % 4
-    first = not meta.get('hist_done')
-    todo = core if first else core[part::4]
-    daily_due = first or meta.get('daily_day') != now.strftime('%Y-%m-%d') and now.hour >= 22
+    off = meta.get('hist_off', 0) % max(1, len(core))
+    todo = (core[off:] + core[:off])[:120]
+    day = now.strftime('%Y-%m-%d')
     hn = 0
     for s, y in todo:
-        if time.time() - t0 > 600: log('Zeitlimit Historie'); break
+        if time.time() - t0 > 300: log('Zeitlimit Historie'); break
         p = os.path.join(OUT, 'hist', s.replace('/', '_').replace('^', '_') + '.json')
         h = rjson(p, {})
         try:
             m, bars = chart(y, '5d', '15m')
             if bars: h['i'] = bars
-            if daily_due or not h.get('d'):
+            if not h.get('d') or h.get('dd') != day:
                 m2, d = chart(y, '1y', '1d')
-                if d: h['d'] = d
-                time.sleep(0.25)
+                if d: h['d'] = d; h['dd'] = day
+                time.sleep(0.2)
             if m:
                 h['m'] = {'cur': m.get('currency'), 'ex': m.get('fullExchangeName') or m.get('exchangeName'), 'tz': m.get('exchangeTimezoneName')}
             h['t'] = int(time.time())
             wjson(p, h); hn += 1
         except Exception as e:
             if hn < 3: log('Historie Fehler', s, e)
-        time.sleep(0.25)
+        time.sleep(0.2)
+    meta['hist_off'] = off + max(hn, 1)
     log(f'Historie: {hn}/{len(todo)}')
-    if first and hn: meta['hist_done'] = True
 
-    # 3) Einmal am Tag (ab 22 Uhr UTC) Schlusskurse aller Werte
-    if daily_due or not eq:
-        rest = [(s, y) for s, y, st in liste]
-        if time.time() - t0 < 900:
-            q2, f2 = batch_quotes(rest, '5d', '1d', size=20, pause=0.3)
-            eq.update(q2)
-            log(f'Schlusskurse: {len(q2)}/{len(rest)}, {f2} Fehler')
-            wjson(os.path.join(OUT, 'eod.json'), {'t': int(time.time()), 'q': eq})
-            if q2: meta['daily_day'] = now.strftime('%Y-%m-%d')
+    # 3) Schlusskurse aller übrigen Werte: je Runde eine Portion von 2000, reihum
+    rest = [(s, y) for s, y, st in liste if st == 2]
+    eo = meta.get('eod_off', 0) % max(1, len(rest))
+    part = rest[eo:eo + 2000]
+    if part and time.time() - t0 < 420:
+        q2, f2 = batch_quotes(part, '5d', '1d', size=20, pause=0.25)
+        eq.update(q2)
+        meta['eod_off'] = eo + len(part)
+        log(f'Schlusskurse: {len(q2)}/{len(part)} (ab {eo}), {f2} Fehler')
+        wjson(os.path.join(OUT, 'eod.json'), {'t': int(time.time()), 'q': eq})
 
     meta.update({'t': int(time.time()), 'dauer_s': round(time.time() - t0), 'log': LOG[-20:]})
     wjson(os.path.join(OUT, 'status.json'), meta)
