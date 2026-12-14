@@ -24,7 +24,7 @@ def log(*a):
 def get(url, tries=2):
     for k in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=12) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and k < tries - 1:
@@ -51,18 +51,20 @@ def r4(x):
 
 HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']
 host_i = 0
+YDEAD = {'n': 0}
 
 def spark(ysyms, rng='1d', iv='5m'):
     """Gibt {ysym: (price, prev, time, open, high, low)} zurück."""
     global host_i
     res = {}
+    if YDEAD['n'] >= 3: raise RuntimeError('Yahoo in diesem Lauf abgeschaltet')
     q = urllib.parse.quote(','.join(ysyms), safe=',')
     last_err = None
     for k in range(len(HOSTS)):
         h = HOSTS[(host_i + k) % len(HOSTS)]
         for path in (f'/v7/finance/spark?symbols={q}&range={rng}&interval={iv}', f'/v8/finance/spark?symbols={q}&range={rng}&interval={iv}'):
             try:
-                d = json.loads(get(h + path))
+                d = json.loads(get(h + path, tries=1))
             except Exception as e:
                 last_err = e; continue
             items = []
@@ -89,13 +91,15 @@ def spark(ysyms, rng='1d', iv='5m'):
                 o = vals[0] if vals else p
                 res[s] = [r4(p), r4(prev), t, r4(o), r4(max(vals) if vals else p), r4(min(vals) if vals else p)]
             if items:
-                host_i = (host_i + k) % len(HOSTS)
+                host_i = (host_i + k) % len(HOSTS); YDEAD['n'] = 0
                 return res
+    YDEAD['n'] += 1
     if last_err: raise last_err
     return res
 
 def chart(ysym, rng, iv):
     global host_i
+    if YDEAD['n'] >= 3: raise RuntimeError('Yahoo aus')
     for k in range(len(HOSTS)):
         h = HOSTS[(host_i + k) % len(HOSTS)]
         try:
@@ -144,13 +148,16 @@ def stooq(ysyms):
         res[y] = [r4(c), f('Prev') if 'Prev' in row else None, t, f('Open'), f('High'), f('Low')]
     return res
 
-def batch_quotes(pairs, rng, iv, size=20, pause=0.35):
+SDEAD = {'n': 0}
+T0 = time.time()
+def batch_quotes(pairs, rng, iv, size=20, pause=0.35, budget=540):
     """pairs: [(site, ysym)] -> {site: quote}"""
     out, fails = {}, 0
     by_y = {}
     for s, y in pairs: by_y.setdefault(y, []).append(s)
     ys = list(by_y)
     for i in range(0, len(ys), size):
+        if time.time() - T0 > budget: log('Zeitlimit Kurse bei', i); break
         chunk = ys[i:i + size]
         try:
             r = spark(chunk, rng, iv)
@@ -158,10 +165,12 @@ def batch_quotes(pairs, rng, iv, size=20, pause=0.35):
             fails += 1; r = {}
             if fails <= 3: log('spark Fehler', chunk[0], e)
         miss = [y for y in chunk if y not in r]
-        if miss and iv != '1d':
-            try: r.update(stooq(miss))
+        if miss and SDEAD['n'] < 3:
+            try:
+                got = stooq(miss); r.update(got); SDEAD['n'] = 0 if got else SDEAD['n'] + 1
             except Exception as e:
-                if fails <= 3: log('stooq Fehler', e)
+                SDEAD['n'] += 1
+                if SDEAD['n'] <= 3: log('stooq Fehler', e)
         for y, q in r.items():
             for s in by_y.get(y, []): out[s] = q
         time.sleep(pause)
@@ -182,6 +191,7 @@ def main():
     kurse.update(q)
     log(f'Kurse: {len(q)}/{len(hot)} aktualisiert, {f} Fehler')
     wjson(os.path.join(OUT, 'kurse.json'), {'t': int(time.time()), 'q': kurse})
+    wjson(os.path.join(OUT, 'status.json'), dict(meta, t=int(time.time()), log=LOG[-20:]))
 
     # 2) Chart-Historie für Kernwerte: je Runde höchstens 120 Werte, reihum
     core = [(s, y) for s, y, st in liste if st == 0]
@@ -190,7 +200,7 @@ def main():
     day = now.strftime('%Y-%m-%d')
     hn = 0
     for s, y in todo:
-        if time.time() - t0 > 300: log('Zeitlimit Historie'); break
+        if time.time() - t0 > 360: log('Zeitlimit Historie'); break
         p = os.path.join(OUT, 'hist', s.replace('/', '_').replace('^', '_') + '.json')
         h = rjson(p, {})
         try:
@@ -214,8 +224,8 @@ def main():
     rest = [(s, y) for s, y, st in liste if st == 2]
     eo = meta.get('eod_off', 0) % max(1, len(rest))
     part = rest[eo:eo + 2000]
-    if part and time.time() - t0 < 420:
-        q2, f2 = batch_quotes(part, '5d', '1d', size=20, pause=0.25)
+    if part and time.time() - t0 < 480:
+        q2, f2 = batch_quotes(part, '5d', '1d', size=20, pause=0.25, budget=600)
         eq.update(q2)
         meta['eod_off'] = eo + len(part)
         log(f'Schlusskurse: {len(q2)}/{len(part)} (ab {eo}), {f2} Fehler')

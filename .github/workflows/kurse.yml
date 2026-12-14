@@ -21,8 +21,10 @@ jobs:
         run: |
           git fetch --depth=1 origin daten && git worktree add out origin/daten || mkdir -p out
       - name: Kurse abrufen
+        timeout-minutes: 11
         run: python3 kursdienst/kurse.py out
       - name: Daten veröffentlichen
+        if: always()
         run: |
           rm -rf pub && mkdir pub && cp -r out/*.json out/hist pub/ 2>/dev/null || cp -r out/*.json pub/
           cd pub
