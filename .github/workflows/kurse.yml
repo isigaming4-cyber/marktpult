@@ -1,11 +1,7 @@
 name: Kurs-Dienst
+# Automatik ausgeschaltet: Yahoo sperrt Abfragen von GitHub-Servern (HTTP 429).
 on:
-  schedule:
-    - cron: '*/15 * * * *'
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['kursdienst/**', '.github/workflows/kurse.yml']
 permissions:
   contents: write
 concurrency:

@@ -249,12 +249,13 @@ footer{padding:40px clamp(14px,3vw,40px);font-size:13px;color:var(--mute);text-a
 
 <section class="sec" id="boersen">
   <header><h2>Börsenplätze</h2><p>Welche Börse gerade handelt, wie spät es dort ist und wo der Leitindex steht. <span id="ghNote"></span></p></header>
+  <div class="card" style="margin-bottom:14px"><h3>Echte Kurse: Frankfurt, London, Paris, Zürich, Tokio, Hongkong, Indien, USA</h3><div id="tvMq" style="min-height:520px"></div></div>
   <div class="exg" id="exg"></div>
-  <p class="fine" style="padding:8px 0 0">Handelszeiten ohne Feiertage. „verzögert“ heißt: Kurs vom Kurs-Dienst, etwa 15 bis 30 Minuten alt. „live“ heißt: Echtzeit über Finnhub oder Binance/Coinbase. Krypto handelt rund um die Uhr, Devisen und CFDs von Sonntagabend bis Freitagabend.</p>
+  <p class="fine" style="padding:8px 0 0">Die Kurstabelle oben kommt direkt von TradingView (je nach Börse Echtzeit oder verzögert). Tippe auf „Chart“ für den Vollbild-Chart mit echten Daten. In den Kacheln darunter stehen Handelszeiten (ohne Feiertage) und der Leitindex: „live“ = Finnhub oder Binance/Coinbase, „Demo“ = simuliert. Krypto handelt rund um die Uhr, Devisen und CFDs von Sonntagabend bis Freitagabend.</p>
 </section>
 
 <section class="sec" id="maerkte">
-  <header><h2>Live-Märkte</h2><p><span id="mcount">Über 20.000 Aktien</span> plus ETFs, Krypto, Indizes, Rohstoffe, Devisen und CFDs. Tippe auf ein Kürzel für den Chart, auf + für die Watchlist. Echtzeit gibt es kostenlos für US-Werte (Finnhub) und Krypto (Binance/Coinbase). Börsen wie Frankfurt, Tokio oder London kommen verzögert über den Kurs-Dienst, alle übrigen Aktien mit dem letzten Schlusskurs. Wo „Demo“ steht, ist der Kurs simuliert.</p></header>
+  <header><h2>Live-Märkte</h2><p><span id="mcount">Über 20.000 Aktien</span> plus ETFs, Krypto, Indizes, Rohstoffe, Devisen und CFDs. Tippe auf ein Kürzel für den Chart, auf + für die Watchlist. Echtzeit gibt es kostenlos für US-Werte (Finnhub) und Krypto (Binance/Coinbase). Für Börsen wie Frankfurt, Tokio oder London gibt es keine freie Kursquelle für diese Tabelle: dort steht „Demo“. Echte Kurse und Charts dieser Werte siehst du mit „Chart“ (TradingView, Vollbild) und oben unter Börsenplätze.</p></header>
   <div class="card">
     <div class="row" style="grid-template-columns:2fr 1fr"><input id="mq" placeholder="Suchen: Name oder Kürzel, z. B. Siemens, Toyota, BTC" autocomplete="off"><select id="mland" aria-label="Land"><option value="Alle">Alle Länder</option></select></div>
     <div class="chips" id="mcls"></div>
@@ -503,7 +504,7 @@ function posLines(){if(!chart)return;switching=true;chart.removeOverlay({groupId
 let loadTok=0;
 let chartDemo=false;
 async function loadChart(){const tok=++loadTok;const ce=$('chart');ce.classList.add('sw');setTimeout(()=>ce.classList.remove('sw'),260);chart.setPriceVolumePrecision(DEC(S.sym),0);chartDemo=isDemo(S.sym);
-  if(isDemo(S.sym)){chart.applyNewData(series(S.sym,S.tf));restoreDraw();if(LIVE)$('cnote').textContent=SRC[S.sym]?(SRC[S.sym][0]==='fh'&&!KEY.fh?'Demo-Kurse (simuliert). Für Echtzeit trage oben unter „Datenquellen“ deinen kostenlosen Finnhub-Schlüssel ein.':'Demo-Kurse (simuliert), bis echte Kurse eintreffen …'):'Demo-Kurse (simuliert): Für diesen Wert liefert noch keine Quelle Kurse.';return}
+  if(isDemo(S.sym)){chart.applyNewData(series(S.sym,S.tf));restoreDraw();if(LIVE)$('cnote').textContent=SRC[S.sym]?(SRC[S.sym][0]==='fh'&&!KEY.fh?'Demo-Kurse (simuliert). Für Echtzeit trage oben unter „Datenquellen“ deinen kostenlosen Finnhub-Schlüssel ein.':'Demo-Kurse (simuliert), bis echte Kurse eintreffen …'):'Demo-Kurse (simuliert): Für diesen Wert gibt es keine freie Echtzeitquelle. Echte Kurse siehst du mit „⛶ Vollbild“ (TradingView).';return}
   chart.applyNewData([]);$('cnote').textContent='Lade Kursdaten …';const b=await liveSeries(S.sym,S.tf);if(tok!==loadTok)return;
   chart.applyNewData(b.map(k=>({...k})));restoreDraw();cnote()}
 function initChart(){if(!window.klinecharts){$('chart').innerHTML='<p class="fine">Die Chart-Bibliothek konnte nicht geladen werden. Bitte Seite neu laden.</p>';return}
@@ -636,7 +637,7 @@ const srcLabel=s=>Q[s]?.src==='gh'?'verzögert · Kurs-Dienst'+(Q[s].t?' · Stan
 const KEY={fh:store.get('mp.key.fh',''),td:store.get('mp.key.td','')};
 const ST={gh:'lädt …',bn:'startet …',fh:KEY.fh?'aus':'kein Schlüssel',news:KEY.fh?'aus':'kein Schlüssel',td:KEY.td?'bereit':'kein Schlüssel'};
 function cnote(){const s=SRC[S.sym],n=(LB[S.sym+'|'+S.tf]||[]).length;
-  const ex=exOf(S.sym),es=ex?exState(ex):null,cl=es&&!es.open?(ex[0]+': '+es.txt+'. Angezeigt wird der letzte Kurs. '):'';
+  const ex=exOf(S.sym),es=ex?exState(ex):null,cl=es&&!es.open?(ex[0]+': '+es.txt.replace(/\.$/,'')+'. Angezeigt wird der letzte Kurs. '):'';
   if(Q[S.sym]?.src==='gh'){$('cnote').textContent=cl+(n<3?'Für diesen Wert liefert der Kurs-Dienst nur den letzten Kurs, keinen Verlauf.':'Kurse verzögert über den Kurs-Dienst (15-Minuten-Kerzen und Tageskerzen).');return}
   $('cnote').textContent=cl+(!s?'Für diesen Wert gibt es keine kostenlose Echtzeitquelle.':
     s[0]==='fh'&&!KEY.fh?'Für Echtzeitkurse trage oben unter „Datenquellen“ deinen kostenlosen Finnhub-Schlüssel ein.':
@@ -722,7 +723,7 @@ async function pollNews(){if(!KEY.fh){ST.news='kein Schlüssel';setupBadges();re
   catch(e){ST.news='Fehler: '+String(e.message||e).slice(0,60)}setupBadges()}
 function startLive(){S.news=[];fetch('news.json').then(r=>r.ok?r.json():[]).then(a=>{if(!Array.isArray(a))return;for(const n of a)if(!S.news.some(x=>x.title===n.title))S.news.push(n);S.news.sort((x,y)=>y.ts-x.ts);renderNews()}).catch(()=>{});$('newsNote').textContent=KEY.fh?'Live-Nachrichten von Finnhub, Abruf jede Minute, dazu die Wochenübersicht von Claude. Kein Bloomberg-Terminal: dessen Meldungen sind lizenzpflichtig und schneller als jede kostenlose Quelle.':'Hier stehen die von Claude gesammelten Meldungen. Für Live-Nachrichten trage unter „Datenquellen“ deinen Finnhub-Schlüssel ein.';
   $('idx').innerHTML='<span class="mute">Live-Modus: Kurse kommen direkt von Binance und Finnhub in deinen Browser. Gespeichert wird nur in diesem Browser.</span>';
-  connectBn();connectFh();pollNews();setInterval(pollNews,60000);ghLoad();setInterval(ghLoad,120000);
+  connectBn();connectFh();pollNews();setInterval(pollNews,60000);
   const keep5=()=>{for(const x of wantSyms())LB[x+'|5m']=LB[x+'|5m']||[]};keep5();
   setInterval(()=>{keep5();connectBn();connectFh()},5000)}
 /* Kurs-Dienst: GitHub Action holt alle 15 Min. verzögerte Kurse (Frankfurt, Tokio, London …) */
@@ -780,12 +781,12 @@ const qState=s=>LIVE&&isDemo(s)?'Demo':Q[s]?.src==='gh'?'verzögert':Q[s]?.src==
 function renderExchanges(){const g=$('exg');if(!g)return;const cnt={};for(const s in INFO){const l=INFO[s].land;if(l)cnt[l]=(cnt[l]||0)+1}
   g.innerHTML=EXS.map(e=>{const st=exState(e),s=e[6],c=chg(s);return `<div class="ex"><h4>${esc(e[0])}</h4><span class="mute">${esc(e[1])}${st.time?' · Ortszeit '+st.time:''}${e[2]?' · '+e[3]+'–'+e[4]:''}</span><span class="st ${st.cls}">${esc(st.txt)}</span>
     <div class="ix"><span>${esc(INFO[s]?.n||s)}</span><span><b class="${fl(s,'e')}">${fp(s,last(s))}</b> ${pct(c)}</span></div><span class="mute" style="font-size:12.5px">Kurs: ${qState(s)}${e[8]&&cnt[e[8]]?' · '+fmt(cnt[e[8]],0)+' Aktien':''}</span>
-    <div class="bt"><button data-sym="${esc(s)}" data-go="1">Chart</button>${e[8]?`<button data-exland="${esc(e[8])}">Aktien zeigen</button>`:''}</div></div>`}).join('')}
+    <div class="bt"><button data-tvopen="${esc(s)}">Chart</button>${e[8]?`<button data-exland="${esc(e[8])}">Aktien zeigen</button>`:''}</div></div>`}).join('')}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-exland]');if(!b)return;S.land=b.dataset.exland;S.mcls='Aktien';S.page=0;const sel=$('mland');if(sel)sel.value=S.land;renderMarkets();location.hash='#maerkte'});
 function setupBadges(){const a=$('srcBadge');if(!a)return;if(!LIVE){a.innerHTML='<b>Kurse: Simulation</b> · keine echten Preise';a.className='badge warn';$('sync').style.display='';return}
-  const fhok=ST.fh==='verbunden'||/^Kurse per|^Stream/.test(ST.fh),ok=String(ST.bn).startsWith('verbunden')||fhok||GH.t>0;
-  a.innerHTML=`<b>Krypto ${String(ST.bn).startsWith('verbunden')?'live':esc(ST.bn)}</b> · US-Aktien ${ST.fh==='verbunden'?'live':fhok?'per Abfrage':KEY.fh?esc(ST.fh):'ohne Schlüssel'} · Börsen weltweit ${GH.t?'verzögert':'warten'}`;a.className='badge '+(ok?'ok':'warn');$('sync').style.display='none';
-  const k=$('kStat');if(k)k.innerHTML=[['Kurs-Dienst (Börsen weltweit, verzögert)',ST.gh],['Krypto (Binance, Ersatz Coinbase)',ST.bn],['Finnhub (Aktien, ETFs, Forex, CFDs)',ST.fh],['Finnhub-Nachrichten',ST.news],['Twelve Data (Historie)',ST.td]].map(([l,v])=>`<span>${l}</span><b>${esc(v)}</b>`).join('')}
+  const fhok=ST.fh==='verbunden'||/^Kurse per|^Stream/.test(ST.fh),ok=String(ST.bn).startsWith('verbunden')||fhok;
+  a.innerHTML=`<b>Krypto ${String(ST.bn).startsWith('verbunden')?'live':esc(ST.bn)}</b> · US-Aktien ${ST.fh==='verbunden'?'live':fhok?'per Abfrage':KEY.fh?esc(ST.fh):'ohne Schlüssel'} · Börsen weltweit im Chart-Vollbild`;a.className='badge '+(ok?'ok':'warn');$('sync').style.display='none';
+  const k=$('kStat');if(k)k.innerHTML=[['Krypto (Binance, Ersatz Coinbase)',ST.bn],['Finnhub (Aktien, ETFs, Forex, CFDs)',ST.fh],['Finnhub-Nachrichten',ST.news],['Twelve Data (Historie)',ST.td]].map(([l,v])=>`<span>${l}</span><b>${esc(v)}</b>`).join('')}
 function openKeys(){$('kFh').value=KEY.fh;$('kTd').value=KEY.td;setupBadges();$('keys').classList.add('show')}
 function saveKeys(){KEY.fh=$('kFh').value.replace(/\s+/g,'');if(/^[a-z0-9]{40}$/i.test(KEY.fh)&&!/^[0-9a-f]{40}$/.test(KEY.fh))KEY.fh=KEY.fh.slice(0,20);for(const s of [...NOFH])NOFH.delete(s);store.set('mp.nofh',[]);for(const k in FHL)delete FHL[k];KEY.td=$('kTd').value.trim();store.set('mp.key.fh',KEY.fh);store.set('mp.key.td',KEY.td);$('keys').classList.remove('show');
   if(!LIVE)return;ST.td=KEY.td?'bereit':'kein Schlüssel';for(const k of Object.keys(LB))if(!LB[k].length||SRC[k.split('|')[0]]?.[0]==='fh')delete LB[k];
@@ -896,7 +897,7 @@ function marketRows(){const q=S.mq.trim().toLowerCase();let rows=ALL().filter(([
   if(S.sort==='name')rows.sort((a,b)=>String(a[1]).localeCompare(String(b[1])));else if(S.sort==='sym')rows.sort((a,b)=>a[0].localeCompare(b[0]));else rows.sort((a,b)=>sizeOf(b[0])-sizeOf(a[0]));return rows}
 function renderMarkets(){$('mcls').innerHTML=['Alle',...CLS].map(c=>`<button data-mcls="${c}" class="${S.mcls===c?'on':''}">${c}</button>`).join('')+`<span class="sep"></span>`+[['mc','Größe'],['name','Name'],['sym','Kürzel']].map(([k,l])=>`<button data-sort="${k}" class="${S.sort===k?'on':''}">${l}</button>`).join('');
   const rows=marketRows(),per=40,pages=Math.max(1,Math.ceil(rows.length/per));S.page=Math.min(S.page,pages-1);const vis=rows.slice(S.page*per,S.page*per+per);S.visSyms=vis.map(r=>r[0]);
-  let page=vis.map(([s,n,c])=>{const i=INFO[s]||{};const ch=chg(s);return `<tr><td><button class="sy" data-sym="${esc(s)}" data-go="1">${esc(s)}</button></td><td>${esc(n)}</td><td class="mute">${esc(i.land?landN(i.land):c)}${i.ex?' · '+esc(i.ex):''}</td><td class="mute">${esc(i.sec||c)}</td><td>${fp(s,last(s))}${i.cur&&i.cur!=='USD'?' <span class="mute">'+esc(i.cur)+'</span>':''}</td><td>${pct(ch)}${LIVE&&isDemo(s)?' <span class="mute">Demo</span>':''}</td><td class="mute">${i.mc?fmt(i.mc,1)+' Mrd. $':CAPT[i.cap||0]}</td><td><button class="add" data-add="${esc(s)}" ${S.wl.includes(s)?'disabled':''}>${S.wl.includes(s)?'✓':'+'}</button></td></tr>`}).join('');
+  let page=vis.map(([s,n,c])=>{const i=INFO[s]||{};const ch=chg(s);return `<tr><td><button class="sy" data-sym="${esc(s)}" data-go="1">${esc(s)}</button></td><td>${esc(n)}</td><td class="mute">${esc(i.land?landN(i.land):c)}${i.ex?' · '+esc(i.ex):''}</td><td class="mute">${esc(i.sec||c)}</td><td>${fp(s,last(s))}${i.cur&&i.cur!=='USD'?' <span class="mute">'+esc(i.cur)+'</span>':''}</td><td>${pct(ch)}${LIVE&&isDemo(s)?' <span class="mute">Demo</span>':''}</td><td class="mute">${i.mc?fmt(i.mc,1)+' Mrd. $':CAPT[i.cap||0]}</td><td><button class="add" data-tvopen="${esc(s)}" title="Echter Chart (TradingView)">⛶</button> <button class="add" data-add="${esc(s)}" ${S.wl.includes(s)?'disabled':''}>${S.wl.includes(s)?'✓':'+'}</button></td></tr>`}).join('');
   $('mtab').innerHTML=page||'<tr><td colspan="8" class="mute">Nichts gefunden.</td></tr>';
   $('mpg').innerHTML=`<button data-pg="-1" ${S.page?'':'disabled'}>Zurück</button><span class="mute">Seite ${S.page+1} von ${fmt(pages,0)} · ${fmt(rows.length,0)} Werte</span><button data-pg="1" ${S.page<pages-1?'':'disabled'}>Weiter</button>`}
 /* Heatmap der größten US-Aktien nach Sektor */
@@ -1007,7 +1008,7 @@ function tvLoad(s){tvCur=s;$('tvSym').textContent=s;$('tvName').textContent=(INF
 function renderTvWl(){if(!$('tvx').classList.contains('show'))return;$('tvwl').innerHTML=S.wl.filter(s=>INFO[s]).map(s=>`<div class="tw ${s===tvCur?'on':''}" data-tvs="${esc(s)}"><span><b>${esc(s)}</b><small>${esc(INFO[s].n)}</small></span><span>${fp(s,last(s))}<button class="x" data-tvrm="${esc(s)}" aria-label="${esc(s)} entfernen">×</button></span></div>`).join('')||'<p class="mute">Leer. Füge oben Werte hinzu.</p>'}
 function tvOpen(s){$('tvx').classList.add('show');document.body.style.overflow='hidden';tvLoad(s||S.sym);if(location.hash!=='#vollbild')history.replaceState(null,'','#vollbild')}
 function tvClose(){$('tvx').classList.remove('show');document.body.style.overflow='';$('tvc').innerHTML='';if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);history.replaceState(null,'','#terminal')}
-document.addEventListener('click',e=>{const t=e.target.closest('#tvOpen,#tvNav,#tvClose,#tvFs,[data-tvs],[data-tvrm],[data-tvadd]');if(!t)return;
+document.addEventListener('click',e=>{const t=e.target.closest('#tvOpen,#tvNav,#tvClose,#tvFs,[data-tvs],[data-tvrm],[data-tvadd],[data-tvopen]');if(!t)return;if(t.dataset.tvopen){tvOpen(t.dataset.tvopen);return}
   if(t.id==='tvOpen'||t.id==='tvNav'){e.preventDefault();tvOpen()}else if(t.id==='tvClose')tvClose();
   else if(t.id==='tvFs'){const el=$('tvx');(el.requestFullscreen||el.webkitRequestFullscreen||(()=>{})).call(el)}
   else if(t.dataset.tvrm){e.stopPropagation();S.wl=S.wl.filter(x=>x!==t.dataset.tvrm);saveWL();renderTvWl()}
@@ -1019,6 +1020,19 @@ addEventListener('keydown',e=>{if(e.key==='Escape'&&$('tvx').classList.contains(
 if(location.hash==='#vollbild')setTimeout(()=>tvOpen(),300);
 setInterval(renderTvWl,3000);
 
+
+function tvQuotes(){const el=$('tvMq');if(!el||el.dataset.done)return;el.dataset.done=1;if(!LIVE){el.innerHTML='<p class="fine">In dieser Vorschau sind externe Kurse gesperrt. Auf deiner GitHub-Seite erscheint hier die Kurstabelle von TradingView.</p>';el.style.minHeight='0';return}
+  const g=(name,l)=>({name,originalName:name,symbols:l.map(([s,d])=>({name:s,displayName:d}))});
+  const groups=[g('Indizes',[['XETR:DAX','DAX 40'],['TVC:UKX','FTSE 100'],['TVC:CAC40','CAC 40'],['TVC:SX5E','Euro Stoxx 50'],['TVC:NI225','Nikkei 225'],['TVC:HSI','Hang Seng'],['TVC:SPX','S&P 500'],['TVC:NDX','Nasdaq 100']]),
+    g('Frankfurt',[['XETR:SAP','SAP'],['XETR:SIE','Siemens'],['XETR:ALV','Allianz'],['XETR:DTE','Dt. Telekom'],['XETR:RHM','Rheinmetall'],['XETR:MBG','Mercedes-Benz'],['XETR:BMW','BMW'],['XETR:IFX','Infineon'],['XETR:BAS','BASF'],['XETR:DBK','Deutsche Bank']]),
+    g('Europa',[['EURONEXT:ASML','ASML'],['EURONEXT:MC','LVMH'],['SIX:NESN','Nestlé'],['SIX:NOVN','Novartis'],['LSE:AZN','AstraZeneca'],['LSE:SHEL','Shell'],['LSE:HSBA','HSBC'],['EURONEXT:TTE','TotalEnergies']]),
+    g('Tokio',[['TSE:7203','Toyota'],['TSE:6758','Sony'],['TSE:9984','SoftBank'],['TSE:8306','Mitsubishi UFJ'],['TSE:8035','Tokyo Electron'],['TSE:9983','Fast Retailing'],['TSE:7974','Nintendo'],['TSE:6861','Keyence']]),
+    g('Asien',[['TWSE:2330','TSMC'],['KRX:005930','Samsung'],['HKEX:700','Tencent'],['HKEX:9988','Alibaba'],['NSE:RELIANCE','Reliance'],['NSE:TCS','Tata Consultancy'],['SSE:600519','Kweichow Moutai']]),
+    g('Meine Watchlist',S.wl.slice(0,20).map(s=>[tvSym(s),INFO[s]?.n||s]))];
+  el.innerHTML='<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><div class="tradingview-widget-copyright" style="font-size:12px;padding:6px 0"><a href="https://de.tradingview.com/" rel="noopener nofollow" target="_blank">Kurse von TradingView</a></div></div>';
+  const sc=document.createElement('script');sc.src='https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js';sc.async=true;
+  sc.text=JSON.stringify({width:'100%',height:520,symbolsGroups:groups,showSymbolLogo:true,isTransparent:true,colorTheme:'dark',locale:'de_DE',backgroundColor:'rgba(0,0,0,0)'});el.firstChild.appendChild(sc)}
+setTimeout(()=>{try{tvQuotes()}catch(e){console.error(e)}},50);
 /* Animationen: Intro, Einblenden beim Scrollen, Fortschritt, aktiver Menüpunkt, Parallaxe */
 (()=>{const intro=$('intro');const hide=()=>intro&&intro.classList.add('out');setTimeout(hide,900);addEventListener('load',()=>setTimeout(hide,400));
   const red=matchMedia('(prefers-reduced-motion: reduce)').matches;
