@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['kursdienst/news.py', '.github/workflows/kurse.yml']
+    paths: ['kursdienst/news.py', 'kursdienst/insider.py', '.github/workflows/kurse.yml']
 permissions:
   contents: write
 concurrency:
@@ -23,7 +23,9 @@ jobs:
           git fetch --depth=1 origin daten && git worktree add out origin/daten || mkdir -p out
       - name: Nachrichten abrufen
         timeout-minutes: 5
-        run: python3 kursdienst/news.py out
+        run: |
+          python3 kursdienst/news.py out
+          python3 kursdienst/insider.py out || true
       - name: Daten veröffentlichen
         if: always()
         run: |
