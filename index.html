@@ -74,7 +74,7 @@ h2,h3,.disp{font-family:"Inter Tight",Inter,sans-serif}
 @media(max-width:760px){#tvx{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#tvx aside{max-height:34vh;border-right:0;border-bottom:1px solid var(--line)}#tvx .fine{display:none}}
 /* ---------- Animationen ---------- */
 #prog{position:fixed;top:0;left:0;height:2px;width:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#7c8cff,#3ee6b0,#a9bcff);z-index:20;pointer-events:none}
-#intro{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#05060b;transition:opacity .7s ease,visibility .7s}
+#intro{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#05060b;transition:opacity .35s ease,visibility .35s}
 #intro.out{opacity:0;visibility:hidden}
 #intro .lg{display:grid;justify-items:center;gap:14px;font:600 15px "Inter Tight",sans-serif;letter-spacing:.5em;color:#dfe5ff}
 #intro svg{width:64px;height:64px;animation:orb 1.6s cubic-bezier(.6,0,.3,1) infinite}
@@ -84,7 +84,7 @@ h2,h3,.disp{font-family:"Inter Tight",Inter,sans-serif}
 .hero h1{animation:rise 1.1s cubic-bezier(.2,.7,.2,1) both .2s}.hero .sub{animation:rise 1.1s cubic-bezier(.2,.7,.2,1) both .45s}
 .hero .ring nav a{animation:rise .9s cubic-bezier(.2,.7,.2,1) both}.hero .ring nav a:nth-child(1){animation-delay:.6s}.hero .ring nav a:nth-child(2){animation-delay:.72s}.hero .ring nav a:nth-child(3){animation-delay:.84s}
 .hero #heroLine{animation:fade 1.6s ease both .5s}.hero .tickbar,.hero .live{animation:rise 1s cubic-bezier(.2,.7,.2,1) both 1s}
-.planet{animation:glow 7s ease-in-out infinite alternate}
+
 @keyframes glow{from{filter:brightness(1) saturate(1)}to{filter:brightness(1.18) saturate(1.25)}}
 @keyframes rise{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
@@ -115,7 +115,7 @@ button,.links a{transition:color .25s,background-color .25s,border-color .25s,tr
 .sec>header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 20px;margin-bottom:18px}
 .sec h2{margin:0;font:800 clamp(34px,4.6vw,60px)/1 "Inter Tight",sans-serif;letter-spacing:-.03em;color:#cfd2da}
 .sec header p{margin:0;color:var(--mute);max-width:62ch}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .card h3{margin:0 0 10px;font-size:18px;font-weight:700}.card h4{margin:12px 0 6px;font-size:14px;color:var(--mute);font-weight:600}
 .g2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 @media(max-width:1000px){.g2,.g3{grid-template-columns:minmax(0,1fr)}}
@@ -340,7 +340,7 @@ footer{padding:40px clamp(14px,3vw,40px);font-size:13px;color:var(--mute);text-a
 <section class="sec" id="research">
   <header><h2>Research</h2><p>Alle Meldungen, nach Thema und Region filterbar. Das KI-Briefing fasst zusammen, was wo passiert.</p></header>
   <div class="card">
-    <div class="chips" id="chips"></div>
+    <div class="chips" id="chips"></div><div class="chips" id="srcChips"></div>
     <button id="kiBrief">KI-Marktbriefing erstellen</button><div class="ki" id="kiB"></div>
     <div id="newsList"><div class="mute">Nachrichten laden …</div></div>
     <p class="fine" style="padding:8px 0 0" id="newsNote">Schlagzeilen aus frei zugänglichen Quellen. Kein Bloomberg-Terminal: dessen Nachrichten sind lizenzpflichtig und schneller als jede kostenlose Quelle.</p>
@@ -563,6 +563,7 @@ function renderSig(){$('sig').innerHTML=signals().map(x=>`<tr><td><b>${x.s}</b><
 
 /* ---------- News & Indizes ---------- */
 const CATS=['Alle','Makro','Tech/KI','Energie','Unternehmen','Krypto'];
+function renderSrcChips(){const e=$('srcChips');if(!e)return;const c={};for(const n of S.news)c[n.source]=(c[n.source]||0)+1;e.innerHTML=['Alle','Reuters','Bloomberg','CNBC',...Object.keys(c).filter(s=>!['Reuters','Bloomberg','CNBC'].includes(s)).slice(0,4)].map(s=>`<button data-nsrc="${esc(s)}" class="${(S.nsrc||'Alle')===s?'on':''}">${esc(s)}${s!=='Alle'&&c[s]?' <span class="mute">'+c[s]+'</span>':''}</button>`).join('')}
 function renderChips(){$('chips').innerHTML=CATS.map(c=>`<button data-cat="${c}" class="${S.filter===c?'on':''}">${c}</button>`).join('')+'<span class="sep"></span>'+['Alle',...REG.map(r=>r.id)].map(r=>`<button data-reg="${r}" class="${S.reg===r?'on':''}">${r==='Alle'?'Alle Regionen':esc(REGN[r].n)}</button>`).join('')}
 function renderNews(){renderResearch();renderWorld()}
 function renderIdx(d){if(!d||!Array.isArray(d.items)){$('idx').innerHTML='<span class="mute">Noch keine echten Index-Daten eingespielt.</span>';return}
@@ -609,7 +610,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.add){if(!S.wl.includes(d.add))S.wl.push(d.add);saveWL()}
   else if(d.rm){S.wl=S.wl.filter(x=>x!==d.add&&x!==d.rm);saveWL()}
   else if(d.wcls){S.wlCls=d.wcls;renderAdd()}
-  else if(d.cat){S.filter=d.cat;renderChips();renderNews()}
+  else if(d.cat){S.filter=d.cat;S.nmax=60;renderChips();renderNews()}else if(d.nsrc){S.nsrc=d.nsrc;S.nmax=60;renderResearch()}else if(d.nmore){S.nmax=(S.nmax||60)+60;renderResearch()}
   else if(d.reg){S.reg=d.reg;renderChips();renderNews();if(d.go)location.hash='#research'}
   else if(d.mcls){S.mcls=d.mcls;S.page=0;renderMarkets()}else if(d.pg){S.page=Math.max(0,S.page+(+d.pg));renderMarkets()}else if(d.sort){S.sort=d.sort;renderMarkets()}
   else if(d.region){S.selReg=d.region;renderWorld()}
@@ -719,11 +720,11 @@ async function pollNews(){if(!KEY.fh){ST.news='kein Schlüssel';setupBadges();re
   try{let all=[];for(const c of ['general','crypto','forex','merger']){const d=await getJSON(`https://finnhub.io/api/v1/news?category=${c}&token=${encodeURIComponent(KEY.fh)}`);if(Array.isArray(d))all=all.concat(d)}
     for(const n of all){if(seen.has(n.id))continue;seen.add(n.id);const txt=(n.headline||'')+' '+(n.summary||'');const tags=TAGW.filter(([,r])=>r.test(txt)).map(([t])=>t);if(!tags.length)tags.push('Unternehmen');
       S.news.push({ts:n.datetime*1000,date:new Date(n.datetime*1000).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),title:n.headline,summary:(n.summary||'').slice(0,260),source:n.source,url:n.url,tags,fresh:Date.now()})}
-    S.news.sort((a,b)=>b.ts-a.ts);S.news=S.news.slice(0,120);ST.news='aktualisiert '+new Date().toLocaleTimeString('de-DE');renderNews()}
+    S.news.sort((a,b)=>b.ts-a.ts);S.news=S.news.slice(0,500);ST.news='aktualisiert '+new Date().toLocaleTimeString('de-DE');renderNews()}
   catch(e){ST.news='Fehler: '+String(e.message||e).slice(0,60)}setupBadges()}
 function startLive(){S.news=[];fetch('news.json').then(r=>r.ok?r.json():[]).then(a=>{if(!Array.isArray(a))return;for(const n of a)if(!S.news.some(x=>x.title===n.title))S.news.push(n);S.news.sort((x,y)=>y.ts-x.ts);renderNews()}).catch(()=>{});$('newsNote').textContent=KEY.fh?'Live-Nachrichten von Finnhub, Abruf jede Minute, dazu die Wochenübersicht von Claude. Kein Bloomberg-Terminal: dessen Meldungen sind lizenzpflichtig und schneller als jede kostenlose Quelle.':'Hier stehen die von Claude gesammelten Meldungen. Für Live-Nachrichten trage unter „Datenquellen“ deinen Finnhub-Schlüssel ein.';
   $('idx').innerHTML='<span class="mute">Live-Modus: Kurse kommen direkt von Binance und Finnhub in deinen Browser. Gespeichert wird nur in diesem Browser.</span>';
-  connectBn();connectFh();pollNews();setInterval(pollNews,60000);
+  connectBn();connectFh();pollWire();setInterval(pollWire,120000);pollNews();setInterval(pollNews,60000);
   const keep5=()=>{for(const x of wantSyms())LB[x+'|5m']=LB[x+'|5m']||[]};keep5();
   setInterval(()=>{keep5();connectBn();connectFh()},5000)}
 /* Kurs-Dienst: GitHub Action holt alle 15 Min. verzögerte Kurse (Frankfurt, Tokio, London …) */
@@ -783,10 +784,19 @@ function renderExchanges(){const g=$('exg');if(!g)return;const cnt={};for(const 
     <div class="ix"><span>${esc(INFO[s]?.n||s)}</span><span><b class="${fl(s,'e')}">${fp(s,last(s))}</b> ${pct(c)}</span></div><span class="mute" style="font-size:12.5px">Kurs: ${qState(s)}${e[8]&&cnt[e[8]]?' · '+fmt(cnt[e[8]],0)+' Aktien':''}</span>
     <div class="bt"><button data-tvopen="${esc(s)}">Chart</button>${e[8]?`<button data-exland="${esc(e[8])}">Aktien zeigen</button>`:''}</div></div>`}).join('')}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-exland]');if(!b)return;S.land=b.dataset.exland;S.mcls='Aktien';S.page=0;const sel=$('mland');if(sel)sel.value=S.land;renderMarkets();location.hash='#maerkte'});
+
+/* Nachrichten-Dienst: Reuters, Bloomberg, CNBC aus öffentlichen Feeds, alle 10 Min. aktualisiert */
+const NEWSURL='https://raw.githubusercontent.com/isigaming4-cyber/marktpult/daten/news.json';
+function addNews(list){let n=0;const have=new Set(S.news.map(x=>x.title));for(const x of list){if(!x||!x.title||have.has(x.title))continue;have.add(x.title);const txt=x.title+' '+(x.summary||'');const tags=TAGW.filter(([,r])=>r.test(txt)).map(([t])=>t);if(!tags.length)tags.push('Unternehmen');
+  S.news.push({...x,tags:x.tags||tags,date:x.date||new Date(x.ts).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),fresh:Date.now()});n++}
+  if(n){S.news.sort((a,b)=>b.ts-a.ts);S.news=S.news.slice(0,500);renderNews()}return n}
+async function pollWire(){try{const d=await getJSON(NEWSURL+'?v='+Math.floor(Date.now()/120000));if(d&&Array.isArray(d.items)){addNews(d.items);ST.wire='Stand '+new Date(d.t*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr, '+d.items.length+' Meldungen';
+    const nn=$('newsNote');if(nn)nn.textContent='Schlagzeilen von Reuters, Bloomberg und CNBC aus deren öffentlichen Feeds, alle 10 Minuten neu (Stand '+new Date(d.t*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr). Ein Tipp öffnet den Artikel beim Original; dort kann eine Bezahlschranke kommen.'+(KEY.fh?' Dazu Finnhub-Meldungen jede Minute.':'')}}
+  catch(e){ST.wire='nicht erreichbar'}setupBadges()}
 function setupBadges(){const a=$('srcBadge');if(!a)return;if(!LIVE){a.innerHTML='<b>Kurse: Simulation</b> · keine echten Preise';a.className='badge warn';$('sync').style.display='';return}
   const fhok=ST.fh==='verbunden'||/^Kurse per|^Stream/.test(ST.fh),ok=String(ST.bn).startsWith('verbunden')||fhok;
   a.innerHTML=`<b>Krypto ${String(ST.bn).startsWith('verbunden')?'live':esc(ST.bn)}</b> · US-Aktien ${ST.fh==='verbunden'?'live':fhok?'per Abfrage':KEY.fh?esc(ST.fh):'ohne Schlüssel'} · Börsen weltweit im Chart-Vollbild`;a.className='badge '+(ok?'ok':'warn');$('sync').style.display='none';
-  const k=$('kStat');if(k)k.innerHTML=[['Krypto (Binance, Ersatz Coinbase)',ST.bn],['Finnhub (Aktien, ETFs, Forex, CFDs)',ST.fh],['Finnhub-Nachrichten',ST.news],['Twelve Data (Historie)',ST.td]].map(([l,v])=>`<span>${l}</span><b>${esc(v)}</b>`).join('')}
+  const k=$('kStat');if(k)k.innerHTML=[['Nachrichten (Reuters, Bloomberg, CNBC)',ST.wire||'lädt …'],['Krypto (Binance, Ersatz Coinbase)',ST.bn],['Finnhub (Aktien, ETFs, Forex, CFDs)',ST.fh],['Finnhub-Nachrichten',ST.news],['Twelve Data (Historie)',ST.td]].map(([l,v])=>`<span>${l}</span><b>${esc(v)}</b>`).join('')}
 function openKeys(){$('kFh').value=KEY.fh;$('kTd').value=KEY.td;setupBadges();$('keys').classList.add('show')}
 function saveKeys(){KEY.fh=$('kFh').value.replace(/\s+/g,'');if(/^[a-z0-9]{40}$/i.test(KEY.fh)&&!/^[0-9a-f]{40}$/.test(KEY.fh))KEY.fh=KEY.fh.slice(0,20);for(const s of [...NOFH])NOFH.delete(s);store.set('mp.nofh',[]);for(const k in FHL)delete FHL[k];KEY.td=$('kTd').value.trim();store.set('mp.key.fh',KEY.fh);store.set('mp.key.td',KEY.td);$('keys').classList.remove('show');
   if(!LIVE)return;ST.td=KEY.td?'bereit':'kein Schlüssel';for(const k of Object.keys(LB))if(!LB[k].length||SRC[k.split('|')[0]]?.[0]==='fh')delete LB[k];
@@ -803,7 +813,8 @@ const CAPT=['','Small Cap','Mid Cap','Large Cap','Mega Cap'],CAPS=[0,.8,5,30,300
 const LANDDE={'United States':'USA',Germany:'Deutschland','United Kingdom':'Großbritannien',France:'Frankreich',Switzerland:'Schweiz',Netherlands:'Niederlande',Japan:'Japan',China:'China','Hong Kong':'Hongkong',India:'Indien',Canada:'Kanada','South Korea':'Südkorea',Taiwan:'Taiwan',Australia:'Australien',Sweden:'Schweden',Italy:'Italien',Spain:'Spanien',Denmark:'Dänemark',Norway:'Norwegen',Austria:'Österreich',Belgium:'Belgien',Brazil:'Brasilien',Singapore:'Singapur','South Africa':'Südafrika',Israel:'Israel',Finland:'Finnland',Ireland:'Irland',Poland:'Polen',Mexico:'Mexiko','Saudi Arabia':'Saudi-Arabien',Indonesia:'Indonesien',Thailand:'Thailand',Malaysia:'Malaysia',Turkey:'Türkei'};
 const landN=l=>LANDDE[l]||l;
 const sizeOf=s=>{const i=INFO[s];return i?(i.mc||CAPS[i.cap||0]||0):0};
-const stocksReady=fetch('aktien.json').then(r=>r.ok?r.json():[]).then(a=>{if(!Array.isArray(a))return;STOCKS=a.filter(x=>Array.isArray(x)&&typeof x[0]==='string');
+const later=new Promise(r=>{const go=()=>setTimeout(r,600);document.readyState==='complete'?go():addEventListener('load',go,{once:true})});
+const stocksReady=later.then(()=>fetch('aktien.json')).then(r=>r.ok?r.json():[]).then(a=>{if(!Array.isArray(a))return;STOCKS=a.filter(x=>Array.isArray(x)&&typeof x[0]==='string');
   for(const x of STOCKS){const i=INFO[x[0]];if(i){i.ex=x[2];i.sec=x[4];i.mc=x[5];i.land='United States'}else INFO[x[0]]={n:String(x[1]),c:'Aktien',p:+x[3]||10,ex:x[2],sec:x[4],mc:x[5],land:'United States',cur:'USD'};if(LIVE)addSrc(x[0])}
   ALLC=null;
   renderWL();renderMarkets();renderAdd();renderHeat();renderCompany()}).catch(()=>{});
@@ -861,11 +872,10 @@ const HF={fund:'Berkshire Hathaway',q:'Q3 2026',filed:'16.11.2026',total:304.2,r
 
 /* Sternenhimmel */
 function stars(){const c=$('stars'),x=c.getContext('2d');let pts=[];const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function size(){c.width=innerWidth*devicePixelRatio;c.height=innerHeight*devicePixelRatio;const n=Math.round(innerWidth*innerHeight/2600);const r=rng(42);
-    pts=Array.from({length:n},()=>({x:r()*c.width,y:r()*c.height,s:(r()**3*1.6+0.25)*devicePixelRatio,a:r()*0.7+0.15,p:r()*6.28}))}
-  function draw(t){x.clearRect(0,0,c.width,c.height);for(const p of pts){x.globalAlpha=reduce?p.a:p.a*(0.75+0.25*Math.sin(t/900+p.p));x.fillStyle='#fff';x.beginPath();x.arc(p.x,p.y,p.s,0,6.283);x.fill()}
-    if(!reduce)requestAnimationFrame(draw)}
-  size();addEventListener('resize',size);requestAnimationFrame(draw)}
+  function size(){const dp=Math.min(devicePixelRatio,1.5);c.width=innerWidth*dp;c.height=innerHeight*dp;const n=Math.round(innerWidth*innerHeight/3200);const r=rng(42);
+    pts=Array.from({length:n},()=>({x:r()*c.width,y:r()*c.height,s:(r()**3*1.6+0.25)*Math.min(devicePixelRatio,1.5),a:r()*0.7+0.15,p:r()*6.28}))}
+  function draw(){x.clearRect(0,0,c.width,c.height);x.fillStyle='#fff';for(const p of pts){x.globalAlpha=p.a;x.beginPath();x.arc(p.x,p.y,p.s,0,6.283);x.fill()}}
+  let rz=0;size();draw();addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{size();draw()},200)})}
 /* Leuchtende Kurslinie auf der Startseite */
 function heroLine(){const c=$('heroLine');if(!c)return;const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;c.width=w*devicePixelRatio;c.height=h*devicePixelRatio;const x=c.getContext('2d');x.scale(devicePixelRatio,devicePixelRatio);
   let v=!isDemo('SPX')?(LB['SPX|5m']||[]).map(k=>k.close):[];if(v.length<20&&isDemo('SPX'))v=series('SPX','D').slice(-90).map(k=>k.close);if(v.length<2)return;
@@ -923,10 +933,11 @@ function renderWorld(){const svg=$('map');if(!svg)return;const w=$('mapw').clien
    <h4>Nachrichten (${st.news.length})</h4>${st.news.slice(0,6).map(n=>`<p class="evs">${linkT(n)} <span class="mute">${esc(n.date)}</span></p>`).join('')||'<p class="mute">Keine aktuellen Meldungen.</p>'}
    <button data-reg="${r.id}" data-go="1">Alle Meldungen dieser Region</button>`;
   $('links').innerHTML=L.length?L.map(l=>`<div class="lk"><b>${esc(REGN[l.a[0]].n)} ↔ ${esc(REGN[l.b[0]].n)}: ${esc(l.t)}</b><p>${esc(l.x)}</p><div>${l.k.filter(s=>INFO[s]).map(s=>`<button class="chip" data-sym="${s}" data-go="1">${esc(INFO[s].n)} ${pct(chg(s))}</button>`).join('')}</div></div>`).join(''):'<p class="mute">Noch keine Zusammenhänge erkannt.</p>'}
+const ago=ts=>{if(!ts)return '';const m=Math.round((Date.now()-ts)/60000);return m<1?'gerade eben':m<60?'vor '+m+' Min.':m<24*60?'vor '+Math.round(m/60)+' Std.':new Date(ts).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
 const linkT=n=>{const u=String(n.url||'');return u.startsWith('https://')?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n.title)}</a>`:esc(n.title)};
-function renderResearch(){const l=S.news.filter(n=>(S.filter==='Alle'||(n.tags||[]).includes(S.filter))&&(S.reg==='Alle'||regionsOf(n).includes(S.reg)));
-  $('newsList').innerHTML=l.length?l.map(n=>`<div class="item"><h3>${linkT(n)}</h3>${n.summary?`<p>${esc(n.summary)}</p>`:''}<div class="meta">${regionsOf(n).map(r=>`<button class="tag" data-region="${r}" data-go2="1">${esc(REGN[r].n)}</button>`).join('')}${(n.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}${esc(n.source)} · ${esc(n.date)}</div></div>`).join(''):'<div class="mute">Keine Nachrichten für diese Auswahl.</div>';
-  $('dashNews').innerHTML=S.news.slice(0,5).map(n=>`<p class="evs">${linkT(n)} <span class="mute">${esc(n.source)} · ${esc(n.date)}</span></p>`).join('')||'<p class="mute">Noch keine Nachrichten.</p>'}
+function renderResearch(){renderSrcChips();const all=S.news.filter(n=>((S.nsrc||'Alle')==='Alle'||n.source===S.nsrc)&&(S.filter==='Alle'||(n.tags||[]).includes(S.filter))&&(S.reg==='Alle'||regionsOf(n).includes(S.reg)));const l=all.slice(0,S.nmax||60);
+  $('newsList').innerHTML=(l.length?l.map(n=>`<div class="item"><h3>${linkT(n)}</h3>${n.summary?`<p>${esc(n.summary)}</p>`:''}<div class="meta">${regionsOf(n).map(r=>`<button class="tag" data-region="${r}" data-go2="1">${esc(REGN[r].n)}</button>`).join('')}${(n.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}<b>${esc(n.source)}</b> · ${esc(ago(n.ts)||n.date)}</div></div>`).join(''):'<div class="mute">Keine Nachrichten für diese Auswahl.</div>')+(all.length>l.length?`<button data-nmore="1" style="margin-top:10px">Weitere ${fmt(Math.min(60,all.length-l.length),0)} von ${fmt(all.length-l.length,0)} Meldungen zeigen</button>`:'');
+  $('dashNews').innerHTML=S.news.slice(0,8).map(n=>`<p class="evs">${linkT(n)} <span class="mute">${esc(n.source)} · ${esc(ago(n.ts)||n.date)}</span></p>`).join('')||'<p class="mute">Noch keine Nachrichten.</p>'}
 /* Unternehmen */
 const perf=(b,n)=>b.length>n?(b.at(-1).close/b[b.length-1-n].close-1)*100:NaN;
 let compFor='';
@@ -971,7 +982,9 @@ function bondCalc(){const F=num('dF'),c=num('dC')/100,n=Math.round(num('dN')),y=
   let pr=0,dur=0;for(let t=1;t<=n;t++){const cf=F*c+(t===n?F:0),pv=cf/(1+y)**t;pr+=pv;dur+=t*pv}const mac=dur/pr,mod=mac/(1+y);
   $('dOut').innerHTML=[['Kurs',fmt(pr)],['Kurs in % vom Nennwert',fmt(pr/F*100)+' %'],['Macaulay-Duration',fmt(mac)+' Jahre'],['Modifizierte Duration',fmt(mod)],['Kursänderung bei +1 % Zins','≈ '+fmt(-mod)+' %']].map(([a,b])=>`<span>${a}</span><b>${b}</b>`).join('')}
 function initCalcs(){for(const id of ['oT','oD','oK','oP','oN','oS'])$(id).addEventListener('input',optCalc);for(const id of ['bS','bK','bT','bR','bV'])$(id).addEventListener('input',bsCalc);for(const id of ['dF','dC','dN','dY'])$(id).addEventListener('input',bondCalc);optCalc();bsCalc();bondCalc()}
-let tv=0;function tickViews(){tv++;renderTicker();if(tv%4===1)renderExchanges();if(tv%2===0){renderDash();renderFx();renderCrypto();renderMarkets()}if(tv%6===0){renderWorld();renderHeat();renderCompany()}if(tv%20===0)heroLine()}
+const VIS=new Set(['start']);if('IntersectionObserver' in window){const vo=new IntersectionObserver(es=>{for(const e of es)e.isIntersecting?VIS.add(e.target.id):VIS.delete(e.target.id)},{rootMargin:'200px 0px'});setTimeout(()=>document.querySelectorAll('section[id]').forEach(s=>vo.observe(s)),0)}else['start','dashboards','boersen','maerkte','terminal','welt','devisen','krypto','unternehmen'].forEach(x=>VIS.add(x));
+const vis=id=>VIS.has(id);
+let tv=0;function tickViews(){if(document.hidden)return;tv++;if(vis('start'))renderTicker();if(tv%4===1&&vis('boersen'))renderExchanges();if(tv%2===0){if(vis('dashboards'))renderDash();if(vis('devisen'))renderFx();if(vis('krypto'))renderCrypto();if(vis('maerkte'))renderMarkets()}if(vis('boersen'))try{tvQuotes()}catch(e){}if(tv%6===0){if(vis('welt'))renderWorld();if(vis('maerkte'))renderHeat();if(vis('unternehmen'))renderCompany()}if(tv%20===0&&vis('start'))heroLine()}
 function initViews(){renderExchanges();initCalcs();stars();renderCal();renderRates();renderHF();renderTicker();renderDash();renderFx();renderCrypto();renderMarkets();renderHeat();renderResearch();calc();
   for(const s of [...TILES,...EXTRA])if(INFO[s]&&!LIVE)mk(s);
   requestAnimationFrame(()=>{heroLine();initMap();renderCompany()});const ro2=new ResizeObserver(heroLine);ro2.observe($('heroLine'));
@@ -986,7 +999,7 @@ if(LIVE){$('cfoot').textContent='Echtzeit: Krypto über Binance, alles andere ü
 initViews();if(!INFO[S.sym])S.sym='AAPL';renderTf();renderAdd();renderDraw();renderChips();renderWL();renderHead();renderAcct();updTicket();renderSig();
 const clk=()=>{$('clock').textContent=new Date().toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'})};clk();
 initChart();setInterval(clk,1000);setInterval(renderSig,30000);
-setInterval(tick,1500);if(LIVE){startLive()}else{worldReady.then(initDb)}
+setInterval(tick,1500);if(LIVE){startLive()}else{worldReady.then(initDb);pollWire()}
 setupBadges();
 
 
@@ -1032,9 +1045,8 @@ function tvQuotes(){const el=$('tvMq');if(!el||el.dataset.done)return;el.dataset
   el.innerHTML='<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><div class="tradingview-widget-copyright" style="font-size:12px;padding:6px 0"><a href="https://de.tradingview.com/" rel="noopener nofollow" target="_blank">Kurse von TradingView</a></div></div>';
   const sc=document.createElement('script');sc.src='https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js';sc.async=true;
   sc.text=JSON.stringify({width:'100%',height:520,symbolsGroups:groups,showSymbolLogo:true,isTransparent:true,colorTheme:'dark',locale:'de_DE',backgroundColor:'rgba(0,0,0,0)'});el.firstChild.appendChild(sc)}
-setTimeout(()=>{try{tvQuotes()}catch(e){console.error(e)}},50);
 /* Animationen: Intro, Einblenden beim Scrollen, Fortschritt, aktiver Menüpunkt, Parallaxe */
-(()=>{const intro=$('intro');const hide=()=>intro&&intro.classList.add('out');setTimeout(hide,900);addEventListener('load',()=>setTimeout(hide,400));
+(()=>{const intro=$('intro');const hide=()=>intro&&intro.classList.add('out');setTimeout(hide,120);
   const red=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mark=()=>{document.querySelectorAll('.sec header,.sec .card,.sec .tiles,.sec .exg>.ex,.sec .g2>*,.sec .g3>*,.sec .term').forEach((el,i)=>{if(el.classList.contains('rv'))return;el.classList.add('rv');const sib=[...el.parentNode.children].indexOf(el);el.style.setProperty('--d',Math.min(sib,6)*0.07+'s');io&&io.observe(el)})};
   const io=red||!('IntersectionObserver' in window)?null:new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}},{rootMargin:'0px 0px -8% 0px',threshold:.06});
