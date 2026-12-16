@@ -1344,7 +1344,7 @@ function route(){let id=(location.hash||'#start').slice(1)||'start';if(id==='vol
     window.scrollTo({top:0,behavior:'instant'});onShow(id);if(!document.startViewTransition){el.classList.remove('pgIn');void el.offsetWidth;el.classList.add('pgIn')}};
   if(document.startViewTransition&&curPage&&!document.documentElement.classList.contains('lite'))document.startViewTransition(apply);else apply()}
 function onShow(id){if(id==='start')requestAnimationFrame(heroLine);if(id==='welt')requestAnimationFrame(renderWorld);if(id==='terminal'&&chart)requestAnimationFrame(()=>chart.resize());if(id==='einstellungen'){openKeys();openAi()}
-  if(id==='insider'||id==='wale')insLoad();if(id==='insider'){qvRender();insOverview();qvAuto()}if(id==='hedgefonds'&&!FD.rows.length&&!FD.err)fdLoad(FD.sel);if(id==='wallets')akRender();if(id==='wale')whStart();if(id==='orderbuch')obStart();if(id==='ki')chatInit();if(id==='depot')renderDepot();if(id==='bot'){renderBot();histRun()}if(id==='maerkte')renderHeat();if(id==='unternehmen')renderCompany()}
+  if(id==='insider'||id==='wale')insLoad();if(id==='insider'){qvRender();insOverview();qvAuto()}if(id==='hedgefonds'&&!FD.rows.length&&!FD.err)fdLoad(FD.sel);if(id==='wallets')akRender();if(id==='wale')whStart();if(id==='orderbuch')obStart();if(id==='ki')chatInit();if(id==='depot')renderDepot();if(id==='bot'){renderBot();histRun();if(LIVE&&(!OPTS.t||Date.now()-OPTS.t>7*DAY))setTimeout(optRun,1500)}if(id==='maerkte')renderHeat();if(id==='unternehmen')renderCompany()}
 document.body.classList.add('routed');addEventListener('hashchange',route);
 
 /* ---------- Einstellungen: Darstellung + KI-Schlüssel ---------- */
