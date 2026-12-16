@@ -439,6 +439,12 @@ footer{padding:40px clamp(14px,3vw,40px);font-size:13px;color:var(--mute);text-a
       <button id="botKill" class="danger" style="margin-top:10px">Not-Aus: Bot stoppen und alle Bot-Positionen schließen</button>
       <div id="botSug"></div></div>
     <div class="card"><h3>Was der Bot gelernt hat</h3><div class="kv" id="botBrain"></div><h4 style="margin:12px 0 6px">Lernprotokoll</h4><div id="botLearn" class="feed"></div></div>
+    <div class="card" style="grid-column:1/-1"><div class="botrow"><div><h3 style="margin:0">KI-Portfoliomanager (hält Wochen, prüft einmal am Tag)</h3><span class="mute" id="pmSt"></span></div><label class="sw"><input type="checkbox" id="pmOn"><span></span></label></div>
+      <p class="fine">Eigenes Spielgeld-Depot mit 10.000 $, getrennt vom kurzfristigen Bot. Claude prüft einmal täglich jede offene Position (These noch gültig?), darf höchstens eine neue Position eröffnen und nur ab 80 % Sicherheit. Der Prüfcode lehnt jede Entscheidung ab, die eine Regel bricht, und gibt Claude einen Reparaturversuch. Erreicht der Kurs den Stop-Kurs (Invalidierung), schließt der Code die Position sofort. Kein Hebel, keine echten Orders. Läuft nur, solange die Seite geöffnet ist.</p>
+      <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:8px 0"><label>Werte<select id="pmUni"><option value="mix">Krypto und meine US-Aktien/ETFs</option><option value="krypto">Nur Krypto</option><option value="aktien">Nur US-Aktien und ETFs</option></select></label><label>Max. offene Positionen<input id="pmMax" type="number" min="1" max="10" value="10"></label><button id="pmRun" class="pri" style="align-self:end">Jetzt prüfen</button><button id="pmReset" style="align-self:end">Depot zurücksetzen</button></div>
+      <div class="kv" id="pmSum"></div><div class="scroll"><table><thead><tr><th>Wert</th><th>Richtung</th><th>Einstieg</th><th>Kurs</th><th>Anteil</th><th>Stop (Invalidierung)</th><th>Ergebnis</th><th>These</th></tr></thead><tbody id="pmPos"></tbody></table></div>
+      <h4 style="margin:12px 0 6px">Letzte Prüfung</h4><div id="pmLast" class="feed"></div>
+      <details style="margin-top:8px"><summary class="mute">Verwendeter Prompt (aus deinen drei Vorlagen)</summary><pre id="pmPrompt" style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto"></pre></details></div>
     <div class="card" style="grid-column:1/-1"><div class="botrow"><div><h3 style="margin:0">Bot-Analyse je Wert</h3><span class="mute">Der Bot analysiert jeden Wert einzeln, zeigt Möglichkeiten und handelt auf Wunsch nur diesen Wert mit Spielgeld.</span></div></div>
       <div class="row" style="grid-template-columns:1fr auto;margin-top:10px"><input id="anaQ" placeholder="Wert suchen: Gold, DAX, BTC, EURUSD, Apple …" autocomplete="off"><button id="anaWl">Meine Watchlist analysieren</button></div><div id="anaRes"></div>
       <div class="hg" id="anaOut"></div></div>
@@ -1295,9 +1301,9 @@ function saveAi(){store.set('mp.key.ai',$('kAi').value.trim());store.set('mp.ai.
 let AnthropicSDK=null;
 async function getAI(){try{const s=await window.claude?.use?.('sample');if(s)return s}catch(e){}
   const key=store.get('mp.key.ai','');if(!key||!LIVE)return null;
-  return async(prompt,{onText,system}={})=>{if(!AnthropicSDK)AnthropicSDK=(await import('https://esm.sh/@anthropic-ai/sdk')).default;
+  return async(prompt,{onText,system,effort,maxTokens}={})=>{if(!AnthropicSDK)AnthropicSDK=(await import('https://esm.sh/@anthropic-ai/sdk')).default;
     const client=new AnthropicSDK({apiKey:key,dangerouslyAllowBrowser:true});let text='';
-    const stream=client.beta.messages.stream({model:store.get('mp.ai.m','claude-opus-5-5'),max_tokens:4000,output_config:{effort:'low'},betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+    const stream=client.beta.messages.stream({model:store.get('mp.ai.m','claude-opus-5-5'),max_tokens:maxTokens||4000,output_config:{effort:effort||'low'},betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
       system:system||'Du bist der Marktpult-Assistent. Antworte auf Deutsch, klar und knapp.',messages:[{role:'user',content:prompt}]});
     stream.on('text',d=>{text+=d;onText&&onText({text})});const m=await stream.finalMessage();
     if(m.stop_reason==='refusal')text=text||'Dazu kann ich leider nichts sagen.';if(m.stop_reason==='max_tokens')text+=' …';return {text}}}
@@ -1530,6 +1536,143 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-anaadd],[d
     botSave();renderBot();renderTvAna()}
   else if(t.dataset.anatr){const s=t.dataset.anatr;omOpen(s);const b=document.querySelector(`#om [data-side="${t.dataset.side}"]`);if(b)b.click();omAuto();omRender()}
   else if(t.dataset.anaki){const A=botAnalyse(t.dataset.anaki);location.hash='#ki';setTimeout(()=>chatSend(`Analysiere ${A.s} (${INFO[A.s]?.n}) für mich. Daten vom Bot: Kurs ${fp(A.s,A.p)}, ${A.why.join(', ')}, Spanne ${fp(A.s,A.lo)} bis ${fp(A.s,A.hi)}, ATR ${fp(A.s,A.a)}. Welche Möglichkeiten (Long, Short oder abwarten) siehst du für ein Übungs-Depot, mit Stop und Ziel?`),400)}});
+
+/* ---------- KI-Portfoliomanager: tägliche Prüfung mit Claude, Prüfcode, Invalidierung ---------- */
+const PM=Object.assign({on:false,uni:'mix',max:10,start:10000,cash:10000,pos:[],hist:[],events:[],runs:[],lastDay:''},store.get('mp.pm',{}));const pmSave=()=>store.set('mp.pm',PM);
+const USHOL=['2026-01-01','2026-01-19','2026-02-16','2026-04-03','2026-05-25','2026-06-19','2026-07-03','2026-09-07','2026-11-26','2026-12-25','2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24'];
+function usMarketDay(d=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',weekday:'short'}).formatToParts(d),g=t=>p.find(x=>x.type===t).value;const iso=g('year')+'-'+g('month')+'-'+g('day');return !['Sat','Sun'].includes(g('weekday'))&&!USHOL.includes(iso)}
+const isEq=s=>['Aktien','ETFs'].includes(INFO[s]?.c);const isCr=s=>INFO[s]?.c==='Krypto';
+const tradeableToday=s=>isCr(s)||(isEq(s)&&usMarketDay());
+function pmUniverse(){const cr=['BTC-USD','ETH-USD','SOL-USD','XRP-USD','BNB-USD','ADA-USD','DOGE-USD','LINK-USD','AVAX-USD','LTC-USD','DOT-USD','SUI-USD'];const eq=[...new Set([...S.wl.filter(isEq),'SPY','QQQ','AAPL','MSFT','NVDA','AMZN','GOOGL','META'])].slice(0,16);
+  const u=PM.uni==='krypto'?cr:PM.uni==='aktien'?eq:[...cr,...eq];return [...new Set([...u,...PM.pos.map(p=>p.sym)])].filter(s=>INFO[s])}
+function simDaily(s,n=260){const r=rng(hash(s+'|d')),out=[];let c=last(s)||INFO[s].p;const v=(VOL[INFO[s].c]||.002)*9;const arr=[c];for(let i=1;i<n;i++){c=c/(1+gauss(r)*v+0.0002);arr.unshift(c)}const t0=Date.now()-n*DAY;
+  return arr.map((x,i)=>{const hi=x*(1+Math.abs(gauss(r))*v*.6),lo=x*(1-Math.abs(gauss(r))*v*.6);return {timestamp:t0+i*DAY,open:i?arr[i-1]:x,high:Math.max(hi,x),low:Math.min(lo,x),close:x,volume:1e6}})}
+async function pmCandles(s){const demo=!LIVE||isDemo(s);if(demo)return {d:simDaily(s),h4:[],demo:true};
+  if(isCr(s)){const sy=BN(s);const m=r=>({timestamp:r[0],open:+r[1],high:+r[2],low:+r[3],close:+r[4],volume:+r[5]});let d=[],h4=[];try{d=(await bnGet(`/api/v3/klines?symbol=${sy}&interval=1d&limit=300`)).map(m)}catch(e){}try{h4=(await bnGet(`/api/v3/klines?symbol=${sy}&interval=4h&limit=120`)).map(m)}catch(e){}return {d,h4}}
+  let d=[];try{d=await liveSeries(s,'D')}catch(e){}return {d:d.length>=60?d:[],h4:[]}}
+function weekly(d){const o=[];for(const x of d){const dt=new Date(x.timestamp),wk=Math.floor((x.timestamp-((dt.getUTCDay()+6)%7)*DAY)/DAY);const l=o.at(-1);if(l&&l.k===wk){l.high=Math.max(l.high,x.high);l.low=Math.min(l.low,x.low);l.close=x.close;l.volume+=x.volume}else o.push({k:wk,timestamp:x.timestamp,open:x.open,high:x.high,low:x.low,close:x.close,volume:x.volume})}return o}
+const trendOf=c=>{if(c.length<50)return 'unbekannt';const e20=emaA(c,20).at(-1),e50=emaA(c,50).at(-1),p=c.at(-1);return e20>e50&&p>e20?'UP':e20<e50&&p<e20?'DOWN':'FLAT'};
+const wTrend=w=>{const c=w.map(x=>x.close);if(c.length<12)return 'unbekannt';const sma=c.slice(-10).reduce((a,b)=>a+b,0)/10,prev=c.slice(-14,-4).reduce((a,b)=>a+b,0)/10;return c.at(-1)>sma&&sma>prev?'UP':c.at(-1)<sma&&sma<prev?'DOWN':'FLAT'};
+async function funding(s){if(!LIVE||!isCr(s))return null;try{const d=await getJSON('https://fapi.binance.com/fapi/v1/premiumIndex?symbol='+BN(s));return +d.lastFundingRate}catch(e){return null}}
+async function earnDays(s){if(!LIVE||!KEY.fh||INFO[s]?.c!=='Aktien')return null;try{const f=new Date().toISOString().slice(0,10),t=new Date(Date.now()+90*DAY).toISOString().slice(0,10);const d=await getJSON(`https://finnhub.io/api/v1/calendar/earnings?from=${f}&to=${t}&symbol=${encodeURIComponent(s)}&token=${encodeURIComponent(KEY.fh)}`);const e=(d.earningsCalendar||[])[0];return e?Math.round((Date.parse(e.date)-Date.now())/DAY):null}catch(e){return null}}
+async function pmData(){const U=pmUniverse(),rows=[],cand={};let btcW='unbekannt',btc30=null;
+  for(const s of U){const {d,h4,demo}=await pmCandles(s);if(d.length<60){rows.push({symbol:s,name:INFO[s].n,class:INFO[s].c,tradeable_today:false,note:'keine Tagesdaten'+(isEq(s)?' (Twelve-Data-Schlüssel nötig)':'')});continue}
+    const c=d.map(x=>x.close),p=last(s)||c.at(-1),w=weekly(d),c30=c.at(-31)||c[0],hi30=Math.max(...d.slice(-30).map(x=>x.high)),rets=[];for(let i=c.length-20;i<c.length;i++)rets.push(Math.log(c[i]/c[i-1]));
+    const vol=Math.sqrt(rets.reduce((a,x)=>a+x*x,0)/rets.length)*Math.sqrt(isCr(s)?365:252),liq=d.slice(-20).reduce((a,x)=>a+x.volume*x.close,0)/20;
+    const row={symbol:s,name:INFO[s].n,class:INFO[s].c,price:+p.toPrecision(6),chg30_pct:+((p/c30-1)*100).toFixed(2),dist_30d_high_pct:+((p/hi30-1)*100).toFixed(2),high_30d:+hi30.toPrecision(6),
+      rsi14_1d:+rsiA(c).toFixed(1),rsi14_1w:w.length>15?+rsiA(w.map(x=>x.close)).toFixed(1):null,rsi14_4h:h4.length>15?+rsiA(h4.map(x=>x.close)).toFixed(1):null,trend_weekly:wTrend(w),trend_daily:trendOf(c),
+      volatility_ann_pct:+(vol*100).toFixed(1),avg_dollar_volume_20d:Math.round(liq),tradeable_today:tradeableToday(s),data:demo?'Demo (simuliert)':'live'};
+    if(isCr(s)){const f=await funding(s);row.funding_rate=f==null?'unbekannt':f}if(INFO[s].c==='Aktien'){const e=await earnDays(s);row.days_to_earnings=e==null?'unbekannt':e}
+    if(s==='BTC-USD'){btcW=row.trend_weekly;btc30=row.chg30_pct}rows.push(row);cand[s]={d,h4,w,row}}
+  for(const r of rows)if(r.chg30_pct!=null&&btc30!=null&&isCr(r.symbol))r.rel_strength_vs_btc_30d=+(r.chg30_pct-btc30).toFixed(2);
+  const held=new Set(PM.pos.map(p=>p.sym)),ranked=rows.filter(r=>r.price&&!held.has(r.symbol)&&r.tradeable_today).sort((a,b)=>(b.chg30_pct-b.dist_30d_high_pct*0)-(a.chg30_pct)).slice(0,8).map(r=>r.symbol);
+  const cs=[...held,...ranked].filter(s=>cand[s]).map(s=>{const k=cand[s],f=a=>a.map(x=>[new Date(x.timestamp).toISOString().slice(0,10),+x.open.toPrecision(6),+x.high.toPrecision(6),+x.low.toPrecision(6),+x.close.toPrecision(6)]);
+    return {symbol:s,weekly:f(k.w.slice(-12)),daily:f(k.d.slice(-30)),h4:f(k.h4.slice(-24))}});return {rows,cs,btcW}}
+function pmPx(s){return last(s)}
+function pmEquity(){return PM.cash+PM.pos.reduce((a,p)=>a+pmVal(p),0)}
+const pmVal=p=>{const x=pmPx(p.sym)||p.entry;return p.side==='long'?p.units*x:p.units*(2*p.entry-x)};
+const pmPnl=p=>pmVal(p)-p.units*p.entry;
+function pmClose(p,px,why){const v=p.side==='long'?p.units*px:p.units*(2*p.entry-px);PM.cash+=v;PM.pos=PM.pos.filter(x=>x!==p);const pnl=v-p.units*p.entry;PM.hist.unshift({sym:p.sym,side:p.side,entry:p.entry,exit:px,pnl,why,t:Date.now(),thesis:p.thesis});PM.hist=PM.hist.slice(0,200);return pnl}
+function pmTick(){let ch=false;for(const p of [...PM.pos]){const x=pmPx(p.sym);if(!isFinite(x))continue;if(p.side==='long'?x<=p.inv:x>=p.inv){const pnl=pmClose(p,x,'Invalidierung erreicht');PM.events.unshift({t:Date.now(),symbol:p.sym,side:p.side,trigger_price:x,invalidation_price:p.inv,pnl:+pnl.toFixed(2)});PM.events=PM.events.slice(0,50);ch=true}}if(ch){pmSave();renderPm()}}
+setInterval(pmTick,3000);
+const PM_SYS=`<system>
+You are the decision step of an automated paper-trading loop and act as a portfolio manager reviewing a paper-trading book once a day.
+You hold for weeks. Doing nothing is a valid decision. You run once a day. You never place orders. Code around you validates your JSON, rejects anything outside <constraints>, and closes a position the moment price touches its invalidation_price. Your only output is the JSON in <schema>.
+</system>
+
+<constraints>
+- One new position per run (open_long or open_short). At most {{MAX}} open positions.
+- confidence >= 0.80 to open or add; otherwise hold.
+- percent_of_equity between 10 and 100, and the cost must fit in available cash. Cash is a position: say why you hold the cash you hold.
+- invalidation_price required on every open or add, on the losing side of entry (below current price for longs, above for shorts).
+- add only to a position that is currently in profit.
+- Equities only when tradeable_today is true (US market days); crypto every day.
+- An invalidation level may only move toward locking gains, never wider. To move it, send a hold with the new invalidation_price.
+- No leverage. Paper money only.
+- A decision that breaks a rule is rejected and you get one repair attempt with the rejection reason.
+</constraints>
+
+<checks_for_any_new_position>
+Work through these in order before deciding long, short or no-trade:
+1. Regime: is BTC (for crypto) or the broad market trending or ranging? A long against a falling BTC needs a stated reason.
+2. Relative strength: is the asset leading or lagging BTC / the market over 30 days?
+3. Extension: daily RSI above 75, or price at the 30-day high, means wait for a base, not an entry.
+4. Level: name the price at which the thesis is wrong. It must sit on the losing side of entry.
+5. Size: state percent of equity and why. Ten percent is the floor, one hundred the ceiling.
+</checks_for_any_new_position>
+
+<thinking_order>
+1. For each open position: is the carried thesis intact, revised, or invalidated? Name the evidence. Re-check each carried thesis before you look at P&L. Exit when the thesis is wrong or the target is reached, not on one red day.
+2. Should any invalidation level move? Only toward locking gains, never wider.
+3. Is there one new setup that beats the exposure you already have? If not, say so and stop.
+</thinking_order>
+
+<schema>
+{"reasoning":"two to four sentences, portfolio level","decisions":[{"action":"open_long | open_short | add | close | hold","symbol":"...","percent_of_equity":0,"invalidation_price":0,"confidence":0,"thesis":"why this works over weeks","invalidation":"what would prove you wrong","rationale":"one sentence"}]}
+</schema>
+
+<rules>
+Output only the JSON. No markdown fences, no text before or after.
+If no setup clears the bar, return a hold for every open position and nothing else.
+Write reasoning, thesis, invalidation and rationale in German.
+</rules>`;
+function pmAccount(){const eq=pmEquity();return {equity:+eq.toFixed(2),cash:+PM.cash.toFixed(2),max_open_positions:PM.max,open_positions:PM.pos.map(p=>({symbol:p.sym,side:p.side,entry_price:p.entry,percent_of_equity:+(pmVal(p)/eq*100).toFixed(1),current_price:+(pmPx(p.sym)||p.entry).toPrecision(6),invalidation_price:p.inv,unrealized_pnl:+pmPnl(p).toFixed(2),opened:new Date(p.t).toISOString().slice(0,10)}))}}
+function pmValidate(J,rows){const errs=[],ok=[];if(!J||!Array.isArray(J.decisions))return {errs:['Antwort ist kein JSON mit "decisions"-Liste.'],ok};
+  const R=Object.fromEntries(rows.map(r=>[r.symbol,r]));let opens=0,posCount=PM.pos.length,cash=PM.cash;const eq=pmEquity();
+  for(const d of J.decisions){const s=d.symbol,a=d.action,held=PM.pos.find(p=>p.sym===s),px=pmPx(s)||R[s]?.price,bad=m=>errs.push(`${a} ${s}: ${m}`);
+    if(!['open_long','open_short','add','close','hold'].includes(a)){bad('unbekannte Aktion');continue}
+    if(!INFO[s]){bad('unbekanntes Symbol');continue}
+    if(a==='close'||a==='hold'){if(!held){bad('keine offene Position');continue}
+      if(a==='hold'&&d.invalidation_price!=null&&+d.invalidation_price!==held.inv){const v=+d.invalidation_price;if(!(held.side==='long'?v>held.inv&&v<px:v<held.inv&&v>px)){bad('Invalidierung darf nur Richtung Gewinnsicherung verschoben werden und muss auf der Verlustseite des Kurses bleiben');continue}}
+      ok.push(d);continue}
+    const conf=+d.confidence,pct=+d.percent_of_equity,inv=+d.invalidation_price;
+    if(!(conf>=0.8&&conf<=1)){bad('confidence unter 0,80');continue}
+    if(!(pct>=10&&pct<=100)){bad('percent_of_equity muss zwischen 10 und 100 liegen');continue}
+    if(!isFinite(inv)||inv<=0){bad('invalidation_price fehlt');continue}
+    if(!tradeableToday(s)){bad(isEq(s)?'heute kein US-Börsentag':'nur Krypto und US-Aktien/ETFs erlaubt');continue}
+    if(!isFinite(px)){bad('kein Kurs');continue}
+    const side=a==='add'?held?.side:a==='open_long'?'long':'short';
+    if(a==='add'){if(!held){bad('add nur auf offene Position');continue}if(pmPnl(held)<=0){bad('add nur auf Position im Gewinn');continue}}
+    else{if(held){bad('Position existiert schon, nutze add');continue}if(opens>=1){bad('nur eine neue Position pro Lauf');continue}if(posCount>=PM.max){bad('maximal '+PM.max+' offene Positionen');continue}}
+    if(side==='long'?inv>=px:inv<=px){bad(`invalidation_price ${inv} liegt nicht auf der Verlustseite von ${px}`);continue}
+    const cost=pct/100*eq;if(cost>cash+0.01){bad(`zu groß: ${fmt(cost)} $ nötig, nur ${fmt(cash)} $ Bargeld`);continue}
+    if(!d.thesis){bad('These fehlt');continue}
+    cash-=cost;if(a!=='add'){opens++;posCount++}ok.push(d)}
+  return {errs,ok}}
+function pmParse(t){const m=String(t||'').replace(/```(json)?/g,'').trim();const i=m.indexOf('{'),j=m.lastIndexOf('}');try{return JSON.parse(m.slice(i,j+1))}catch(e){return null}}
+function pmApply(J,ok){const eq=pmEquity(),out=[];
+  for(const d of ok){const s=d.symbol,px=pmPx(s),held=PM.pos.find(p=>p.sym===s);
+    if(d.action==='close'){const pnl=pmClose(held,px,'KI: '+(d.rationale||'These erledigt'));out.push(`Geschlossen ${s}: ${usd(pnl)}. ${d.rationale||''}`)}
+    else if(d.action==='hold'){if(d.invalidation_price!=null&&+d.invalidation_price!==held.inv){out.push(`${s}: Stop von ${fp(s,held.inv)} auf ${fp(s,+d.invalidation_price)} nachgezogen.`);held.inv=+d.invalidation_price}if(d.thesis)held.thesis=d.thesis;if(d.invalidation)held.invTxt=d.invalidation;held.review=d.rationale||'';out.push(`Halten ${s}: ${d.rationale||''}`)}
+    else{const cost=d.percent_of_equity/100*eq,units=cost/px;PM.cash-=cost;
+      if(d.action==='add'){held.entry=(held.entry*held.units+px*units)/(held.units+units);held.units+=units;held.inv=+d.invalidation_price;held.thesis=d.thesis;held.invTxt=d.invalidation;out.push(`Aufgestockt ${s} um ${d.percent_of_equity} %.`)}
+      else{PM.pos.push({id:'pm'+Date.now(),sym:s,side:d.action==='open_long'?'long':'short',entry:px,units,inv:+d.invalidation_price,thesis:d.thesis,invTxt:d.invalidation,conf:d.confidence,t:Date.now()});out.push(`Eröffnet ${s} ${d.action==='open_long'?'Long':'Short'} mit ${d.percent_of_equity} % (Sicherheit ${fmt(d.confidence*100,0)} %), Stop ${fp(s,+d.invalidation_price)}.`)}}}
+  return out}
+let pmBusy=false;
+async function pmRun(manual){if(pmBusy)return;const ai=await getAI();if(!ai){$('pmSt').textContent='Für den KI-Portfoliomanager brauchst du einen Anthropic-Schlüssel (Einstellungen).';return}
+  pmBusy=true;$('pmSt').textContent='Sammle Daten (Wochen-, Tages- und 4-Stunden-Kerzen) …';renderPm();
+  try{const {rows,cs,btcW}=await pmData();const sys=PM_SYS.replace('{{MAX}}',PM.max);
+    const prev=PM.pos.map(p=>`${p.sym} (${p.side}): ${p.thesis||'–'} | Invalidierung: ${p.invTxt||p.inv}`).join('\n')||'keine offenen Positionen';
+    const user=`<date>${new Date().toISOString().slice(0,10)} · US-Börsentag heute: ${usMarketDay()?'ja':'nein'} · BTC weekly trend: ${btcW}</date>\n<account>\n${JSON.stringify(pmAccount())}\n</account>\n<previous_review>\n${prev}\n</previous_review>\n<universe_table>\n${JSON.stringify(rows)}\n</universe_table>\n<candles>\n${JSON.stringify(cs)}\n</candles>\n<events>\n${JSON.stringify(PM.events.filter(e=>e.t>(PM.lastRunT||0)))}\n</events>`;
+    $('pmPrompt').textContent=sys+'\n\n'+user.slice(0,6000)+(user.length>6000?'\n…':'');
+    $('pmSt').textContent='Claude prüft das Depot …';let r=await ai(user,{system:sys,effort:'medium',maxTokens:8000});let J=pmParse(r.text),v=pmValidate(J,rows),rep=null;
+    if(v.errs.length){$('pmSt').textContent='Regelverstoß, Reparaturversuch …';const r2=await ai(user+`\n\n<rejected>\nDeine letzte Antwort:\n${String(r.text).slice(0,4000)}\nAbgelehnt wegen:\n- ${v.errs.join('\n- ')}\nGib die komplette, korrigierte JSON-Antwort zurück.\n</rejected>`,{system:sys,effort:'medium',maxTokens:8000});
+      const J2=pmParse(r2.text);if(J2){const v2=pmValidate(J2,rows);rep={first:v.errs,second:v2.errs};J=J2;v=v2}}
+    const acts=pmApply(J||{},v.ok);PM.runs.unshift({t:Date.now(),reasoning:J?.reasoning||'(keine gültige Antwort)',acts,rejected:v.errs,repair:rep});PM.runs=PM.runs.slice(0,30);PM.lastDay=new Date().toISOString().slice(0,10);PM.lastRunT=Date.now();pmSave();
+    $('pmSt').textContent='Letzte Prüfung: '+new Date().toLocaleString('de-DE')}
+  catch(e){$('pmSt').textContent='Prüfung fehlgeschlagen: '+String(e.message||e).slice(0,140)}
+  pmBusy=false;renderPm()}
+function renderPm(){if(curPage!=='bot')return;$('pmOn').checked=PM.on;$('pmUni').value=PM.uni;$('pmMax').value=PM.max;const eq=pmEquity();
+  if(!pmBusy&&!$('pmSt').textContent)$('pmSt').textContent=PM.on?'an: prüft einmal am Tag':'aus';
+  $('pmSum').innerHTML=[['Depotwert',usd(eq)],['Bargeld',usd(PM.cash)+' ('+fmt(PM.cash/eq*100,0)+' %)'],['Ergebnis seit Start',usd(eq-PM.start)],['Offene Positionen',PM.pos.length+' von '+PM.max],['Abgeschlossen',PM.hist.length+(PM.hist.length?', '+PM.hist.filter(x=>x.pnl>0).length+' im Gewinn':'')],['US-Börsentag heute',usMarketDay()?'ja':'nein']].map(([a,b])=>`<span>${a}</span><b>${b}</b>`).join('');
+  $('pmPos').innerHTML=PM.pos.map(p=>{const x=pmPx(p.sym),pn=pmPnl(p);return `<tr><td><b>${esc(p.sym)}</b></td><td>${p.side==='long'?'Long':'Short'}</td><td>${fp(p.sym,p.entry)}</td><td>${fp(p.sym,x)}</td><td>${fmt(pmVal(p)/eq*100,0)} %</td><td>${fp(p.sym,p.inv)}</td><td class="${pn>=0?'up':'down'}">${usd(pn)}</td><td class="mute" style="min-width:260px">${esc(p.thesis||'')}</td></tr>`}).join('')||'<tr><td colspan="8" class="mute">Keine Positionen. Bargeld ist auch eine Position.</td></tr>';
+  const R=PM.runs[0];$('pmLast').innerHTML=(R?`<div><b>${new Date(R.t).toLocaleString('de-DE')}</b> ${esc(R.reasoning)}</div>`+R.acts.map(a=>`<div>✓ ${esc(a)}</div>`).join('')+(R.rejected.length?`<div class="down">Abgelehnt: ${esc(R.rejected.join(' · '))}</div>`:'')+(R.repair?`<div class="mute">Reparaturversuch genutzt (erst: ${esc(R.repair.first.join(' · '))})</div>`:''):'<p class="mute">Noch keine Prüfung.</p>')
+    +PM.events.slice(0,5).map(e=>`<div class="down">Automatisch geschlossen: ${esc(e.symbol)} bei ${fp(e.symbol,e.trigger_price)} (Invalidierung ${fp(e.symbol,e.invalidation_price)}), ${usd(e.pnl)}</div>`).join('')}
+$('pmOn').onchange=e=>{PM.on=e.target.checked;pmSave();$('pmSt').textContent=PM.on?'an: prüft einmal am Tag':'aus';if(PM.on)pmDaily()};
+$('pmUni').onchange=e=>{PM.uni=e.target.value;pmSave()};$('pmMax').onchange=e=>{PM.max=Math.max(1,Math.min(10,+e.target.value||10));pmSave();renderPm()};
+$('pmRun').onclick=()=>pmRun(true);$('pmReset').onclick=()=>{Object.assign(PM,{cash:PM.start,pos:[],hist:[],events:[],runs:[],lastDay:''});pmSave();$('pmSt').textContent='Depot zurückgesetzt auf 10.000 $.';renderPm()};
+function pmDaily(){if(PM.on&&PM.lastDay!==new Date().toISOString().slice(0,10))pmRun(false)}
+setInterval(pmDaily,10*60000);setTimeout(pmDaily,8000);
 let botSugs=[];
 function botScan(){botSync();renderBot();if(!BOT.on)return;const d=dayStats();if(d.trades>=CFG.maxTrades){BOT.st='Tageslimit von '+CFG.maxTrades+' Trades erreicht, wartet bis morgen';return}if(-d.pnl>=CFG.dayLoss){BOT.st='Tagesverlust-Grenze erreicht, pausiert bis morgen';return}
   if(S.acct.cfd.filter(p=>p.bot).length>=2){BOT.st='2 Bot-Positionen offen, wartet';return}
@@ -1545,7 +1688,7 @@ function renderBot(){const pill=$('botPill');pill.textContent=BOT.on?'Bot an':'B
   $('botSug').innerHTML=BOT.mode==='vorschlag'&&botSugs.length?botSugs.map(({sig,plan})=>`<div class="tcard" style="margin-top:10px"><b>Vorschlag: ${esc(sig.s)} ${sig.side==='long'?'Long':'Short'} · Stärke ${fmt(sig.sc*100,0)} %</b><span>Einstieg ${fp(sig.s,plan.entry)} · SL ${fp(sig.s,plan.sl)} · TP ${fp(sig.s,plan.tp)} · ${fmt(plan.lots,2)} Lot · 1:${plan.lev} · Risiko ${usd(plan.risk)}</span><button data-botok="1">Prüfen und mit JA bestätigen</button></div>`).join(''):'';
   const tot=Object.values(BOT.stats).length?BOT.journal.filter(j=>j.done):[];const w=tot.filter(j=>j.pnl>0).length;
   $('botBrain').innerHTML=[['Bot-Trades ausgewertet',tot.length],['Trefferquote',tot.length?fmt(w/tot.length*100,0)+' %':'–'],['Mindest-Signalstärke',fmt(BOT.thr*100,0)+' %'],['Stop-Abstand',BOT.atrK+' × ATR'],['Chance/Risiko','1:'+BOT.rr],['Gesperrt',Object.keys(BOT.ban).map(k=>k.split(':')[1]).join(', ')||'nichts']].map(([a,b])=>`<span>${a}</span><b>${esc(String(b))}</b>`).join('');
-  renderSes();renderAna();
+  renderSes();renderAna();renderPm();
   $('botLearn').innerHTML=BOT.log.slice(0,40).map(l=>`<div><span class="mute">${new Date(l.t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${esc(l.x)}</div>`).join('')||'<p class="mute">Noch nichts gelernt. Der Bot lernt nach jedem abgeschlossenen Trade.</p>';
   $('botJ').innerHTML=BOT.journal.slice(0,60).map(j=>`<tr><td>${new Date(j.t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td>${esc(j.s)}</td><td>${j.side==='long'?'Long':'Short'}</td><td class="mute">${esc(j.sig||'')}</td><td>1:${j.lev}</td><td>${fp(j.s,j.entry)}</td><td>${j.done?fp(j.s,j.exit):'offen'}</td><td class="${(j.pnl||0)>=0?'up':'down'}">${j.done?usd(j.pnl):'–'}</td></tr>`).join('')||'<tr><td colspan="8" class="mute">Noch keine Bot-Trades.</td></tr>'}
 $('botOn').onchange=e=>{BOT.on=e.target.checked;blog(BOT.on?'Bot eingeschaltet ('+(BOT.mode==='auto'?'automatisch':'nur Vorschläge')+').':'Bot ausgeschaltet.');botSave();if(BOT.on){for(const s of botUniverse())if(LIVE&&!isDemo(s))liveSeries(s,'5m').catch(()=>{})}botScan()};
